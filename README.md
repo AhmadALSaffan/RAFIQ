@@ -3,7 +3,7 @@
 <img src="brand/rafiq-icon.png" alt="Rafiq Icon" width="10%" />
 
 #  Rafiq · رفيق
-### An Arabic-first AI agent for Windows that works on your own machine
+### An Arabic-first AI agent for Windows and Mac that works on your own machine
 
 [![CI](https://img.shields.io/github/actions/workflow/status/AhmadALSaffan/RAFIQ/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white)](https://github.com/AhmadALSaffan/RAFIQ/actions/workflows/ci.yml)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
@@ -12,6 +12,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Agent%20Runtime-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square)](#-getting-started)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-555555?style=flat-square&logo=apple&logoColor=white)](https://github.com/AhmadALSaffan/RAFIQ/releases/tag/macos)
 [![RTL](https://img.shields.io/badge/UI-Arabic%20RTL-E68835?style=flat-square)](#overview)
 [![RAG](https://img.shields.io/badge/RAG-Per--Agent%20Knowledge%20Bases-blue)](#rag--agent-knowledge-bases)
 [![Status](https://img.shields.io/badge/Status-In%20Development-orange?style=flat-square)](#)
@@ -26,7 +27,9 @@
 
 <div align="center">
 
-https://github.com/user-attachments/assets/3da54706-52ca-4fb2-87bd-c5f5a4b4518c
+[<img src="docs/videos/rafiq-night.webp" width="100%" alt="Rafiq works through the night: three tasks typed before bed, all done by morning">](docs/videos/rafiq-night-en.mp4)
+
+<sub>Sleep. Rafiq keeps going. Watch it with sound: [English](docs/videos/rafiq-night-en.mp4) · [العربية](docs/videos/rafiq-night-ar.mp4)</sub>
 
 </div>
 
@@ -56,7 +59,7 @@ Full notes: [v0.6.0](https://github.com/AhmadALSaffan/RAFIQ/releases/tag/v0.6.0)
 
 ## Overview
 
-**Rafiq** (Arabic for *companion*) is a Windows desktop app developed by [AhmadALSaffan](https://github.com/AhmadALSaffan). You connect the AI model you already use — Anthropic, OpenAI, Gemini, DeepSeek, a local Ollama model, and more — and Rafiq gives it real tools to work with on your machine: it reads and writes files, runs commands, writes Word documents in proper Arabic, designs interfaces with a live preview, and works on your issues in Jira, Linear, GitHub, GitLab and eight more trackers. Select text in any program and one shortcut translates, fixes or answers it.
+**Rafiq** (Arabic for *companion*) is a desktop app for Windows and Mac developed by [AhmadALSaffan](https://github.com/AhmadALSaffan). You connect the AI model you already use — Anthropic, OpenAI, Gemini, DeepSeek, a local Ollama model, and more — and Rafiq gives it real tools to work with on your machine: it reads and writes files, runs commands, writes Word documents in proper Arabic, designs interfaces with a live preview, and works on your issues in Jira, Linear, GitHub, GitLab and eight more trackers. Select text in any program and one shortcut translates, fixes or answers it.
 
 The whole interface is Arabic and right-to-left from the ground up, everything runs locally, and nothing sensitive happens without your approval.
 
@@ -73,7 +76,7 @@ The whole interface is Arabic and right-to-left from the ground up, everything r
 | [<img src="docs/videos/integrations.webp" width="100%" alt="Rafiq splits an issue, asks before writing, and moves it along with the task">](docs/videos/integrations.mp4) | [<img src="docs/videos/rafiq-0.5.webp" width="100%" alt="Select text in an email, press the shortcut, translate">](docs/videos/rafiq-0.5.mp4) | [<img src="docs/videos/typewriter-dark.webp" width="100%" alt="The start button types its label">](docs/videos/typewriter-dark.mp4) |
 | 12 trackers; the model splits issues and starts tasks with your approval, and the issue moves from *To Do* to *In Review* with a branch and a pull request. **54 s** | Press Ctrl+Shift+Space over selected text: translate, fix, rephrase, summarise, reply — and Word documents that read right to left. **47 s** | The welcome's start button types itself out, and again on hover. **10 s** · [light](docs/videos/typewriter-light.mp4) |
 
-<sub>Click a preview for the full video.</sub>
+<sub>Click a preview for the full video. These were recorded before 0.6.0's new design.</sub>
 
 </div>
 
@@ -85,45 +88,45 @@ The whole interface is Arabic and right-to-left from the ground up, everything r
 
 | Home | Chat |
 |:---:|:---:|
-| <img src="docs/screenshots/home.webp" width="100%"> | <img src="docs/screenshots/chat.webp" width="100%"> |
-| How your day is going at a glance: today's tasks and spending, this month against its limit, recent chats, the next scheduled run, a world clock, and a box to start a chat — with ideas to start from — on the model you pick. | Stream a reply from any model you connected; a plan turns into tasks you can follow right in the chat. `/` commands, `@` for files and `#` for issues. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-light.webp" width="100%" alt="Rafiq: Home"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.webp"><img src="docs/screenshots/chat-light.webp" width="100%" alt="Rafiq: Chat"></picture> |
+| One box that starts a chat, a document, a design, a video or a scheduled task. Under it: the chats you left, the documents Rafiq wrote, today's tasks and the clock. | Replies from any model you connected; steps fold into one line, and a plan turns into tasks you can follow right in the chat. `/` commands, `@` for files and `#` for issues. |
 
 | Tasks | One task, start to finish |
 |:---:|:---:|
-| <img src="docs/screenshots/tasks.webp" width="100%"> | <img src="docs/screenshots/task.webp" width="100%"> |
-| Hand work off and watch it run: what's running, waiting, done or stopped, and every task one click away. | Every step numbered, every tool call and its output, and what the task cost. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.webp"><img src="docs/screenshots/tasks-light.webp" width="100%" alt="Rafiq: Tasks"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/task-dark.webp"><img src="docs/screenshots/task-light.webp" width="100%" alt="Rafiq: One task, start to finish"></picture> |
+| Hand work off and watch it run: now, on a schedule, or when something happens. What needs your approval waits at the top. | Every step numbered, every tool call and its output, what the task changed, and what it cost. |
 
-| Designs | Write your own skills |
+| Creative Studio | Designs |
 |:---:|:---:|
-| <img src="docs/screenshots/design.webp" width="100%"> | <img src="docs/screenshots/skills.webp" width="100%"> |
-| Design the interface before you build it: a live preview beside the conversation that shaped it, with every version kept. | Write or edit a skill with its files and `/` commands; it's checked as you type and previewed as the model will read it. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/creative-dark.webp"><img src="docs/screenshots/creative-light.webp" width="100%" alt="Rafiq: Creative Studio"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/design-dark.webp"><img src="docs/screenshots/design-light.webp" width="100%" alt="Rafiq: Designs"></picture> |
+| Websites, apps, videos and notes, each one a door that opens on your latest work. | Design the interface before you build it: a live preview beside the conversation that shaped it, with every version kept. |
+
+| App boards | Video |
+|:---:|:---:|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.webp"><img src="docs/screenshots/board-light.webp" width="100%" alt="Rafiq: App boards"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/video-dark.webp"><img src="docs/screenshots/video-light.webp" width="100%" alt="Rafiq: Video"></picture> |
+| A whole app on one board: its colours and every screen, ready to pick and edit. | Tell it the story and it makes the film: 2D and 3D motion, voice, music and subtitles, exported on your computer. |
+
+| The council | My work |
+|:---:|:---:|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/council-dark.webp"><img src="docs/screenshots/council-light.webp" width="100%" alt="Rafiq: The council"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/work-dark.webp"><img src="docs/screenshots/work-light.webp" width="100%" alt="Rafiq: My work"></picture> |
+| Several models answer the same question, critique each other, and end in one decision. | Your issues from every tracker in one place; read one, comment on it, or run it as a task. |
+
+| Connections | Notes |
+|:---:|:---:|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/integrations-dark.webp"><img src="docs/screenshots/integrations-light.webp" width="100%" alt="Rafiq: Connections"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/notes-dark.webp"><img src="docs/screenshots/notes-light.webp" width="100%" alt="Rafiq: Notes"></picture> |
+| Twelve issue trackers, connected once and brought into any chat with `#`; rules, notices, team channels and a log you can undo. | Markdown notes the model can read and write, with search and links between them. |
 
 | Models | Cost |
 |:---:|:---:|
-| <img src="docs/screenshots/models.webp" width="100%"> | <img src="docs/screenshots/cost.webp" width="100%"> |
-| Every model you connected, cloud or local, with its status, its fallback and what it cost over the last 30 days. | Today, this month and the tokens behind them, daily and monthly limits, and the spend of each model. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/models-dark.webp"><img src="docs/screenshots/models-light.webp" width="100%" alt="Rafiq: Models"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/cost-dark.webp"><img src="docs/screenshots/cost-light.webp" width="100%" alt="Rafiq: Cost"></picture> |
+| Every model you connected, cloud or local, and what each one cost over the last 30 days. | Today, this month and the tokens behind them, daily and monthly limits, and the spend of each model. |
 
-| Schedules | All your designs |
+| Settings | |
 |:---:|:---:|
-| <img src="docs/screenshots/schedules.webp" width="100%"> | <img src="docs/screenshots/designs.webp" width="100%"> |
-| Tasks that start on their own, every day, on chosen weekdays or every few hours, with the next run set large. | Every design as a live thumbnail, the skills the model designs with, and one click to install more. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.webp"><img src="docs/screenshots/settings-light.webp" width="100%" alt="Rafiq: Settings"></picture> | |
+| What Rafiq does on its own and what it asks about first, and everything else your way. | |
 
-| Connections | Ctrl+K opens everything |
-|:---:|:---:|
-| <img src="docs/screenshots/integrations.webp" width="100%"> | <img src="docs/screenshots/palette.webp" width="100%"> |
-| Twelve issue trackers, connected once and brought into any chat with `#`; rules, notices, team channels and a log you can undo. | Every page, command, chat, task and design in one box, from anywhere in the app. |
-
-| Settings | About |
-|:---:|:---:|
-| <img src="docs/screenshots/settings.webp" width="100%"> | <img src="docs/screenshots/about.webp" width="100%"> |
-| Language, layout, the quick-ask shortcut and your own quick actions, backups, and every permission — with a path at the top. | What Rafiq is, what it can do, and who made it. |
-
-| Suggestions | |
-|:---:|:---:|
-| <img src="docs/screenshots/feedback.webp" width="100%"> | |
-| An idea or a problem, sent as a GitHub issue ready to post or as an email — nothing leaves until you send it. | |
-
-<sub>Screenshots of Rafiq 0.5.1 in the dark theme; the app has a light theme too.</sub>
+<sub>Screenshots of Rafiq 0.6.0, light or dark to match your GitHub theme. The whole app is in Arabic, English and Russian.</sub>
 
 </div>
 
