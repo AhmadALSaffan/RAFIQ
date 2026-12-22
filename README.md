@@ -132,6 +132,54 @@ The whole interface is Arabic and right-to-left from the ground up, everything r
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart LR
+    shell["Tauri shell · Rust<br/>tray · quick-ask window · updates"] --> pages
+    subgraph pages["React UI · Arabic-first, RTL"]
+        direction TB
+        p1["home · chat · tasks · my work"]
+        p2["models · connections · notes"]
+        p3["designs · video · council"]
+        p4["settings · memory · updates"]
+    end
+    shell -->|"picks a free port and a new token,<br/>then starts the agent"| api
+    pages -->|"HTTP · SSE · WebSocket"| api["api<br/>one module per domain"]
+    api --> core["core<br/>the agent loop · chats · tasks<br/>permissions · schedules"]
+    core --> llm["llm<br/>LiteLLM · Copilot SDK · ChatGPT plan"]
+    core --> tools["tools<br/>files · shell · web · browser<br/>Word · Excel · slides"]
+    core --> integrations["integrations<br/>12 issue trackers"]
+    core --> motion["motion<br/>scenes · checks · export"]
+    core --> storage["storage<br/>tables · secrets"]
+    mcp["mcp_bridge<br/>your MCP servers"] --> tools
+    tools --> motion
+    llm --> auth["auth<br/>keys · account sign-in"]
+    auth --> storage
+    storage --> db[("SQLite<br/>on your computer")]
+    storage --> vault[("Credential Manager<br/>or macOS Keychain")]
+```
+
+- **The interface shows, the agent decides.** The React side renders and calls. Everything that thinks or touches your machine is in the Python agent, a separate process that the Rust shell starts and stops with the app.
+- **One loop for every model.** Chats and tasks both go through `run_agent_loop` in `core/loop.py`: ask the model, check the permission, run the tool, hand back the result, repeat. Changing the model doesn't change what Rafiq can do.
+- **Single responsibility.** Each module in `api/` covers one domain and hands the work to `core/`: `chat_service.py` runs a chat turn, `agent_runtime.py` a task, `manager.py` the tasks running side by side, `issue_lifecycle.py` an issue moving along with its task.
+- **Open/closed.** A new tool is a new `Tool` class with a name, a category and a `run`. A new tracker is a new `Integration` in `integrations/providers/`. An MCP server's tools join the same registry, so the loop never needs to know where a tool came from.
+- **Permission before action.** Every tool is `read_only`, `write` or `exec`. Reading runs on its own; the rest goes through `policy_decision`, which asks you unless you've set that kind of action to run or to be refused. File writes show their diff on the permission card.
+- **Local by default.** The agent listens on `127.0.0.1` only, on a new port with a new bearer token at every launch. What leaves your computer goes to the services you connected.
+
+### Agent (FastAPI + SQLite)
+
+| | |
+|---|---|
+| API | `chats`, `tasks`, `models`, `accounts`, `integrations`, `designs`, `motion`, `notes`, `memory`, `files`, `workspaces`, `automation`, `settings`, `insights`, `voice`, `backup` and more |
+| Tables | `llm_models`, `auth_accounts`, `chats`, `chat_messages`, `tasks`, `task_events`, `task_templates`, `schedules`, `schedule_runs`, `memories`, `workspaces`, `integrations`, `integration_actions`, `issue_notices`, `designs`, `design_identities`, `motion_projects`, `motion_versions`, `mcp_servers`, `usage_records`, `settings` and more |
+| Tools | `filesystem_read`, `filesystem_edit`, `find_files`, `shell_run`, `web_search`, `browser_open`, `desktop_click`, `word_write`, `excel_write`, `slides_write`, `issue_create`, `issue_split`, `knowledge_base_search`, `create_tasks`, `motion_render` and more |
+| Security | API keys and sign-in tokens live in the system's own vault, never in SQLite or the logs; the interface only learns whether a key exists |
+| Live updates | Chat replies stream over SSE; a task's steps arrive over a WebSocket |
+| Search | SQLite FTS5 over chats, files and knowledge bases |
+
+---
+
 ## Features
 
 ### New in 0.4.29 – 0.5.1
@@ -429,21 +477,7 @@ All of these sit outside the install folder, so updating or reinstalling Rafiq n
 
 ---
 
-## Architecture
-
-```text
-┌──────────────────────────── Rafiq.exe (Tauri 2 · Rust) ────────────────────────────┐
-│  React UI (RTL)  ──HTTP / SSE / WebSocket + bearer token──►  rafiq-agent (FastAPI) │
-│        ▲                                                         │                 │
-│        └── picks a free port + random token, spawns the agent ◄──┘                 │
-└────────────────────────────────────────────────────────────────────────────────────┘
-                                                                    │
-                     LiteLLM ──► the provider you chose (or local Ollama)
-                     Tools   ──► files · shell · Word · web · 12 issue trackers · skills · MCP
-                                 (write/exec tools pass the permission policy first)
-```
-
-### Project Structure
+## Project Structure
 
 ```text
 Rafiq/
