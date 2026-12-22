@@ -1,0 +1,8 @@
+flowchart LR
+    q["Question"] --> grants["Folders this<br/>agent holds"]
+    grants --> kw["Search by words"]
+    grants --> sem["Search by meaning"]
+    kw --> rrf["Reciprocal<br/>rank fusion"]
+    sem --> rrf
+    rrf --> top["Best 6<br/>passages"]
+    top --> ans["Answer with<br/>citations"]

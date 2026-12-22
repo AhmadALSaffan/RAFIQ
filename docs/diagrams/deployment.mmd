@@ -1,0 +1,20 @@
+flowchart TB
+    subgraph pc["The user's computer"]
+        subgraph install["Program folder"]
+            exe["Rafiq.exe"]
+            side["agent/<br/>frozen Python, nothing to install"]
+            cmd["rafiq.cmd"]
+        end
+        subgraph data["Data folder"]
+            dbs[("Databases")]
+            skills["Skills · attachments"]
+            info["agent.json<br/>while it runs"]
+        end
+        keychain[("System vault")]
+    end
+    exe --> side
+    cmd --> side
+    side --> dbs
+    side --> skills
+    side --> info
+    side --> keychain

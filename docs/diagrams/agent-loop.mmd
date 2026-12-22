@@ -1,0 +1,20 @@
+flowchart TD
+    start(["Messages and tools"]) --> budget{"Within the<br/>spending cap?"}
+    budget -- no --> capped(["Stopped: cap reached"])
+    budget -- yes --> fit["Fit the request to<br/>the model's window"]
+    fit --> ask["Send it, stream the reply"]
+    ask --> cut{"Cut off<br/>midway?"}
+    cut -- yes --> smaller["Ask for smaller pieces<br/>up to 3 times"] --> budget
+    cut -- no --> calls{"Tool calls?"}
+    calls -- no --> check{"Is the answer<br/>acceptable?"}
+    check -- "no, up to twice" --> redo["Send back what's wrong"] --> budget
+    check -- yes --> done(["Completed"])
+    calls -- yes --> preview["Preview what it would change"]
+    preview --> permit{"Allowed?"}
+    permit -- no --> refused["Tell the model it was refused"]
+    permit -- yes --> run["Run the tool"]
+    refused --> result["Add the result to the messages"]
+    run --> result
+    result --> limit{"25 rounds<br/>reached?"}
+    limit -- yes --> max(["Stopped: out of steps"])
+    limit -- no --> budget

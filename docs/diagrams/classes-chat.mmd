@@ -1,0 +1,45 @@
+classDiagram
+    class Tool {
+        <<abstract>>
+        +name
+        +category
+        +parameters
+        +run(args) ToolResult
+        +preview(args) str
+    }
+    class ToolRegistry {
+        +register(tool)
+        +get(name) Tool
+        +schemas() list
+    }
+    class ResilientProvider {
+        +inner
+        +fallback
+        +stream_chat(messages, tools)
+        +complete(messages) str
+    }
+    class LlmProvider {
+        +model
+        +stream_chat(messages, tools)
+        +complete(messages) str
+    }
+    class LoopCallbacks {
+        +permit
+        +on_text_delta
+        +on_tool_call
+        +on_tool_result
+        +spend_gate
+    }
+    class ChatTurn {
+        +prepare()
+        +start()
+        +subscribe()
+        +stop()
+    }
+    ChatTurn --> ToolRegistry : offers
+    ChatTurn --> LoopCallbacks : passes to the loop
+    ChatTurn --> ResilientProvider : talks to
+    ToolRegistry o-- Tool
+    ResilientProvider o-- LlmProvider
+    Tool <|-- ShellRunTool
+    Tool <|-- WordWriteTool

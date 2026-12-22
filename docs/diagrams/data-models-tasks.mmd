@@ -1,0 +1,44 @@
+erDiagram
+    auth_accounts |o--o{ llm_models : "signs in"
+    llm_models ||--o{ tasks : "runs"
+    tasks ||--o{ task_events : "has steps"
+    auth_accounts {
+        string id PK
+        string provider
+        string label
+        string secret_ref "name in the vault"
+        string status
+        datetime expires_at
+    }
+    llm_models {
+        string id PK
+        string name
+        string provider
+        string model_id
+        string api_key_ref "name in the vault"
+        string auth_method
+        string account_id FK
+        string fallback_model_id
+        json options
+    }
+    tasks {
+        string id PK
+        string title
+        string prompt
+        string model_id FK
+        string working_dir
+        json paths "what it may change"
+        json depends_on
+        json git
+        string mode
+        string plan
+        json issue
+        string status
+    }
+    task_events {
+        string id PK
+        string task_id FK
+        string type
+        json payload
+        datetime created_at
+    }

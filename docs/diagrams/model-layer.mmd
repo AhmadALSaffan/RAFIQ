@@ -1,0 +1,14 @@
+flowchart TD
+    need["A chat or a task"] --> route{"Smart route on,<br/>and a simple question?"}
+    route -- yes --> cheap["The cheap model"]
+    route -- no --> picked["The chosen model"]
+    cheap --> resolve["auth/resolve<br/>key or account"]
+    picked --> resolve
+    resolve --> budget{"Budget left?"}
+    budget -- no --> stop(["Stops, and says so"])
+    budget -- yes --> gate["Limit per key<br/>6 at once by default"]
+    gate --> ask["Provider"]
+    ask --> good(["Reply streams"])
+    ask -- "busy or timed out" --> again["Wait, then try again<br/>3 tries in all"]
+    again --> gate
+    ask -- "still failing" --> fallback["The fallback model"]

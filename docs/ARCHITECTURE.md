@@ -4,6 +4,8 @@ This is the full design of Rafiq: what it has to do, the parts it's made of, how
 
 For a short version, see [Architecture](../README.md#architecture) in the README. For «where do I change this?» in Arabic, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
+The diagrams are images in [`diagrams/`](diagrams), each with its Mermaid source (`.mmd`) beside it. To change one, paste the source into [mermaid.live](https://mermaid.live).
+
 ## Contents
 
 1. [The system in one page](#1-the-system-in-one-page)
@@ -94,48 +96,7 @@ For a short version, see [Architecture](../README.md#architecture) in the README
 
 ## 3. Use cases
 
-```mermaid
-flowchart LR
-    user(["User"])
-    time(["Clock · folder ·<br/>clipboard · program"])
-    model(["AI model"])
-    tracker(["Issue tracker"])
-
-    subgraph rafiq["Rafiq"]
-        direction TB
-        u1(["Connect a model"])
-        u2(["Chat"])
-        u3(["Ask about selected text"])
-        u4(["Run a task"])
-        u5(["Approve or refuse a step"])
-        u6(["Review and apply changes"])
-        u7(["Schedule or trigger a task"])
-        u8(["Work on an issue"])
-        u9(["Answer from my files"])
-        u10(["Design a page or a video"])
-        u11(["Back up and restore"])
-    end
-
-    user --> u1
-    user --> u2
-    user --> u3
-    user --> u4
-    user --> u5
-    user --> u6
-    user --> u7
-    user --> u8
-    user --> u9
-    user --> u10
-    user --> u11
-    time --> u7
-    u2 --> model
-    u4 --> model
-    u8 --> tracker
-    u2 -. may need .-> u5
-    u4 -. may need .-> u5
-    u7 -. starts .-> u4
-    u8 -. starts .-> u4
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/use-cases-dark.png"><img src="diagrams/use-cases-light.png" width="880" alt="Use cases"></picture>
 
 ### The main use case: run a task
 
@@ -153,21 +114,7 @@ flowchart LR
 
 Who and what Rafiq talks to. Everything on the right is optional and chosen by the user; at least one model is needed.
 
-```mermaid
-flowchart LR
-    user(["User"]) --> rafiq
-    terminal["Terminal<br/>the rafiq command"] --> rafiq
-    editor["Code editors<br/>Agent Client Protocol"] --> rafiq
-    rafiq["Rafiq<br/>on the user's computer"]
-    rafiq --> cloud["Model providers<br/>Anthropic · OpenAI · Gemini · DeepSeek …"]
-    rafiq --> local["Local models<br/>Ollama · LM Studio"]
-    rafiq --> trackers["12 issue trackers<br/>Jira · Linear · GitHub · GitLab …"]
-    rafiq --> mcp["MCP servers"]
-    rafiq --> web["The web<br/>pages · search"]
-    rafiq --> team["Slack · Teams · Discord"]
-    rafiq --> releases["GitHub Releases<br/>updates"]
-    rafiq --> machine["The computer<br/>files · shell · browser · desktop"]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/context-dark.png"><img src="diagrams/context-light.png" width="823" alt="System context"></picture>
 
 ---
 
@@ -175,27 +122,7 @@ flowchart LR
 
 Rafiq is several processes on one machine. The window can't touch files or run commands for the model: it can only ask the agent.
 
-```mermaid
-flowchart TB
-    subgraph app["Rafiq.exe · Rust and WebView"]
-        shell["Tauri shell<br/>window · tray · shortcut · updates"]
-        ui["React interface"]
-        shell <-->|"Tauri commands"| ui
-    end
-    subgraph agentp["rafiq-agent · Python"]
-        api["FastAPI on 127.0.0.1"]
-        engine["Agent core"]
-        api --> engine
-    end
-    shell -->|"starts it with a port and a token"| api
-    ui -->|"HTTP and bearer token"| api
-    api -->|"SSE: chat replies"| ui
-    api -->|"WebSocket: task steps"| ui
-    engine --> db[("rafiq.db<br/>SQLite")]
-    engine --> vault[("System vault<br/>Credential Manager or Keychain")]
-    engine --> children["Child processes<br/>commands · Edge · MCP servers"]
-    cli["rafiq in a terminal<br/>or a code editor"] -->|"port and token from agent.json"| api
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/processes-dark.png"><img src="diagrams/processes-light.png" width="880" alt="Processes and how they talk"></picture>
 
 | Channel | Used for | Why this one |
 |---|---|---|
@@ -206,28 +133,7 @@ flowchart TB
 
 ### Starting up
 
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant S as Tauri shell
-    participant A as Agent
-    participant V as Interface
-    U->>S: opens Rafiq
-    S->>S: finds a free port, makes a 32-byte token
-    S->>S: stops an agent left by a terminal, if there is one
-    S->>A: starts rafiq-agent with the port and token
-    S->>S: ties the agent's life to the app's
-    A->>A: opens the database, adds missing columns
-    A->>A: puts queued tasks back in line
-    A->>A: starts schedules, triggers, indexing, issue watching
-    V->>S: get_api_config
-    S-->>V: address and token
-    loop until it answers
-        V->>A: GET /health
-    end
-    A-->>V: ready
-    V->>U: home page
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/startup-dark.png"><img src="diagrams/startup-light.png" width="880" alt="Starting up"></picture>
 
 If the app is killed, Windows ends the agent and everything it started, because they're in one Job Object (`src-tauri/src/job.rs`).
 
@@ -237,40 +143,7 @@ If the app is killed, Windows ends the agent and everything it started, because 
 
 Four layers. Requests come down from the top, and each layer has one job.
 
-```mermaid
-flowchart TB
-    subgraph L1["1 · API"]
-        api["api · schemas<br/>routes, input checks, response shapes"]
-    end
-    subgraph L2["2 · Core"]
-        chat["chat_service<br/>one chat turn"]
-        manager["manager<br/>tasks side by side"]
-        issues["issues<br/>the door to trackers"]
-        runtime["agent_runtime<br/>one task · permissions"]
-        loop["loop<br/>model and tools"]
-    end
-    subgraph L3["3 · Capabilities"]
-        llm["llm · auth<br/>models and sign-in"]
-        tools["tools · skills · mcp_bridge<br/>what the model can do"]
-        integrations["integrations<br/>12 trackers"]
-        motion["motion<br/>video"]
-    end
-    subgraph L4["4 · Storage"]
-        storage[("db · models · secrets")]
-    end
-    api --> chat
-    api --> manager
-    api --> issues
-    manager --> runtime
-    chat --> loop
-    runtime --> loop
-    loop --> llm
-    loop --> tools
-    tools --> motion
-    issues --> integrations
-    L2 --> L4
-    L3 --> L4
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/agent-layers-dark.png"><img src="diagrams/agent-layers-light.png" width="880" alt="The four layers of the agent"></picture>
 
 | Package | Files | Lines | Responsibility |
 |---|---:|---:|---|
@@ -306,19 +179,7 @@ These loops start with the agent and stop with it (`main.py`):
 
 ## 7. Inside the interface
 
-```mermaid
-flowchart TB
-    main["App.tsx<br/>routes"] --> gate["BootGate<br/>waits for the agent"]
-    gate --> shellc["Shell<br/>rail · tabs · toasts"]
-    shellc --> routes["routes<br/>one file per page"]
-    routes --> features["features<br/>chat · tasks · work · motion · notes …"]
-    features --> components["components<br/>shared parts"]
-    features --> apic["lib/api<br/>one module per domain"]
-    features --> i18n["i18n<br/>ar · en · ru"]
-    components --> i18n
-    apic --> client["client.ts<br/>address · token · errors"]
-    client -->|"HTTP · SSE · WebSocket"| agent["Agent"]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/interface-dark.png"><img src="diagrams/interface-light.png" width="520" alt="Inside the interface"></picture>
 
 - **One door to the agent.** Only `lib/api/client.ts` knows the address and the token.
 - **Loaded when needed.** Home and the chats come with the window. The motion engine, the design workspace and the note editor load when they're opened.
@@ -332,83 +193,11 @@ flowchart TB
 
 A chat turn, and what it uses:
 
-```mermaid
-classDiagram
-    class Tool {
-        <<abstract>>
-        +name
-        +category
-        +parameters
-        +run(args) ToolResult
-        +preview(args) str
-    }
-    class ToolRegistry {
-        +register(tool)
-        +get(name) Tool
-        +schemas() list
-    }
-    class ResilientProvider {
-        +inner
-        +fallback
-        +stream_chat(messages, tools)
-        +complete(messages) str
-    }
-    class LlmProvider {
-        +model
-        +stream_chat(messages, tools)
-        +complete(messages) str
-    }
-    class LoopCallbacks {
-        +permit
-        +on_text_delta
-        +on_tool_call
-        +on_tool_result
-        +spend_gate
-    }
-    class ChatTurn {
-        +prepare()
-        +start()
-        +subscribe()
-        +stop()
-    }
-    ChatTurn --> ToolRegistry : offers
-    ChatTurn --> LoopCallbacks : passes to the loop
-    ChatTurn --> ResilientProvider : talks to
-    ToolRegistry o-- Tool
-    ResilientProvider o-- LlmProvider
-    Tool <|-- ShellRunTool
-    Tool <|-- WordWriteTool
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/classes-chat-dark.png"><img src="diagrams/classes-chat-light.png" width="853" alt="Classes behind a chat turn"></picture>
 
 Tasks, and the trackers:
 
-```mermaid
-classDiagram
-    class TaskManager {
-        +enqueue(task_id, working_dir, paths, depends_on)
-        +cancel(task_id)
-        +recover()
-        +emit_event(task_id, type, payload)
-        +await_permission(task_id, event_id)
-        +resolve_permission(event_id, answer)
-    }
-    class Claim {
-        +overlaps(other) bool
-    }
-    class Integration {
-        <<abstract>>
-        +spec
-        +capabilities
-        +verify() Account
-        +list_issues()
-        +get_issue(key) Issue
-        +supports(capability) bool
-    }
-    TaskManager o-- Claim
-    Integration <|-- JiraIntegration
-    Integration <|-- LinearIntegration
-    Integration <|-- GitHubIntegration
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/classes-tasks-dark.png"><img src="diagrams/classes-tasks-light.png" width="880" alt="Classes behind tasks and trackers"></picture>
 
 There is one subclass per tracker, in `integrations/providers/`.
 
@@ -427,28 +216,7 @@ There is one subclass per tracker, in `integrations/providers/`.
 
 `run_agent_loop` in `core/loop.py` is the heart of Rafiq. Chats and tasks both use it, with different callbacks: a chat streams its events, a task stores them.
 
-```mermaid
-flowchart TD
-    start(["Messages and tools"]) --> budget{"Within the<br/>spending cap?"}
-    budget -- no --> capped(["Stopped: cap reached"])
-    budget -- yes --> fit["Fit the request to<br/>the model's window"]
-    fit --> ask["Send it, stream the reply"]
-    ask --> cut{"Cut off<br/>midway?"}
-    cut -- yes --> smaller["Ask for smaller pieces<br/>up to 3 times"] --> budget
-    cut -- no --> calls{"Tool calls?"}
-    calls -- no --> check{"Is the answer<br/>acceptable?"}
-    check -- "no, up to twice" --> redo["Send back what's wrong"] --> budget
-    check -- yes --> done(["Completed"])
-    calls -- yes --> preview["Preview what it would change"]
-    preview --> permit{"Allowed?"}
-    permit -- no --> refused["Tell the model it was refused"]
-    permit -- yes --> run["Run the tool"]
-    refused --> result["Add the result to the messages"]
-    run --> result
-    result --> limit{"25 rounds<br/>reached?"}
-    limit -- yes --> max(["Stopped: out of steps"])
-    limit -- no --> budget
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/agent-loop-dark.png"><img src="diagrams/agent-loop-light.png" width="880" alt="The agent loop"></picture>
 
 The 25 rounds are the default. When a chat reaches the limit, the reply says so and offers to carry on.
 
@@ -458,25 +226,7 @@ The 25 rounds are the default. When a chat reaches the limit, the reply says so 
 
 Every tool declares a category, and belongs to a permission group the user can set to *auto*, *ask* or *deny* (`schemas/settings.py`).
 
-```mermaid
-flowchart TD
-    call(["Tool call"]) --> ro{"read_only?"}
-    ro -- yes --> allow(["Allow"])
-    ro -- no --> mode{"The group's setting"}
-    mode -- deny --> deny(["Refuse"])
-    mode -- auto --> step{"Step-by-step task?"}
-    step -- no --> allow
-    mode -- ask --> sand{"A command, in the strict sandbox,<br/>with «run without asking» on?"}
-    sand -- yes --> step
-    step -- yes --> card
-    sand -- no --> review{"Smart approvals on, and<br/>the reviewer says safe?"}
-    review -- yes --> allow
-    review -- no --> card["Show the card and wait"]
-    card --> answer{"The user's answer"}
-    answer -- allow --> allow
-    answer -- "always allow" --> save["Set the group to auto"] --> allow
-    answer -- refuse --> deny
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/permissions-dark.png"><img src="diagrams/permissions-light.png" width="772" alt="How a permission is decided"></picture>
 
 Smart approvals don't apply to step-by-step tasks: there, every change is shown.
 
@@ -503,37 +253,7 @@ The reviewer (`core/reviewer.py`) is a second model that reads the step against 
 
 ## 11. Chats
 
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant V as Interface
-    participant C as ChatTurn
-    participant L as Agent loop
-    participant M as Model
-    participant T as Tool
-    U->>V: writes a message
-    V->>C: POST …/messages
-    C->>C: saves it, picks the model
-    C-->>V: SSE: start
-    C->>C: builds the context
-    C->>L: runs the loop
-    L->>M: request with the tools
-    M-->>L: text, piece by piece
-    L-->>V: SSE: text
-    M-->>L: call filesystem_edit
-    L->>T: preview
-    T-->>L: the diff
-    L-->>V: SSE: permission and diff
-    U->>V: Allow
-    V->>C: POST …/permissions/{id}
-    L->>T: run
-    T-->>L: result
-    L-->>V: SSE: tool result
-    L->>M: request with the result
-    M-->>L: the final answer
-    C->>C: saves reply, steps, cost
-    C-->>V: SSE: done
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/chat-turn-dark.png"><img src="diagrams/chat-turn-light.png" width="880" alt="A chat turn, step by step"></picture>
 
 - **A reply doesn't depend on the page.** It runs in the agent, and closing the page only stops the watching. A page that opens mid-reply gets every event from the beginning.
 - **Long chats fold.** Older messages are summarised in the background. The summary stands in for them in what's sent; what's stored stays whole.
@@ -545,22 +265,7 @@ sequenceDiagram
 
 A task is a request that runs in the background, on its own transcript.
 
-```mermaid
-stateDiagram-v2
-    [*] --> queued: created
-    queued --> running: its files are free and its dependencies are done
-    queued --> failed: a task it depends on failed
-    queued --> cancelled: stopped by the user
-    running --> planned: plan-first, the plan is written
-    planned --> queued: plan approved
-    planned --> cancelled: plan refused
-    running --> completed: the work is done
-    running --> failed: an error, or the app closed
-    running --> cancelled: stopped by the user
-    failed --> queued: resumed
-    cancelled --> queued: resumed
-    completed --> [*]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/task-states-dark.png"><img src="diagrams/task-states-light.png" width="880" alt="The states of a task"></picture>
 
 | Mode | How it runs |
 |---|---|
@@ -578,27 +283,7 @@ stateDiagram-v2
 
 In a git project, a task works in a copy of its own, so several can work on the same project and nothing reaches the user's files half-done.
 
-```mermaid
-sequenceDiagram
-    participant R as Task
-    participant G as task_git
-    participant W as Worktree
-    participant P as The user's folder
-    R->>G: prepare
-    G->>P: snapshot, including what isn't committed
-    G->>W: a worktree at that snapshot
-    R->>W: edits files, runs commands
-    R->>G: settle
-    G->>W: records the result
-    alt completed, and the changes fit
-        G->>P: applies the patch
-    else the changes don't fit
-        G->>G: marks it conflict, for the user to decide
-    else the task didn't complete
-        G->>G: marks it pending, applies nothing
-    end
-    G->>W: removes the worktree
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/task-git-dark.png"><img src="diagrams/task-git-light.png" width="880" alt="A task in its own worktree"></picture>
 
 | State | Means |
 |---|---|
@@ -617,22 +302,7 @@ Jira, Linear, GitHub, GitLab, Azure DevOps, Trello, Asana, ClickUp, YouTrack, Bi
 
 Every change goes through `core/issues.py`, which checks that the account isn't read-only, records who asked for the change, and keeps what's needed to undo it.
 
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant T as Task
-    participant I as Tracker
-    participant G as Git host
-    U->>T: start a task from an issue
-    T->>I: move it to In Progress
-    T->>T: does the work
-    T->>T: commits it to rafiq/KEY-12-short-title
-    T->>U: may I push it and open a pull request?
-    U-->>T: yes
-    T->>G: push the branch, open the pull request
-    T->>I: comment with a summary and the link
-    T->>I: log the time, move it to review
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/issue-lifecycle-dark.png"><img src="diagrams/issue-lifecycle-light.png" width="880" alt="An issue moving along with its task"></picture>
 
 Each step is a setting of the account, and a failure on the tracker's side is written in the transcript without stopping the task.
 
@@ -642,22 +312,7 @@ A desktop app can't receive webhooks, so the agent asks each tracker every few m
 
 ## 15. The model layer
 
-```mermaid
-flowchart TD
-    need["A chat or a task"] --> route{"Smart route on,<br/>and a simple question?"}
-    route -- yes --> cheap["The cheap model"]
-    route -- no --> picked["The chosen model"]
-    cheap --> resolve["auth/resolve<br/>key or account"]
-    picked --> resolve
-    resolve --> budget{"Budget left?"}
-    budget -- no --> stop(["Stops, and says so"])
-    budget -- yes --> gate["Limit per key<br/>6 at once by default"]
-    gate --> ask["Provider"]
-    ask --> good(["Reply streams"])
-    ask -- "busy or timed out" --> again["Wait, then try again<br/>3 tries in all"]
-    again --> gate
-    ask -- "still failing" --> fallback["The fallback model"]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/model-layer-dark.png"><img src="diagrams/model-layer-light.png" width="693" alt="From a request to a model"></picture>
 
 | Provider path | File | For |
 |---|---|---|
@@ -678,26 +333,11 @@ Each agent can be given folders to answer from. A folder is indexed once, and an
 
 **Indexing**
 
-```mermaid
-flowchart LR
-    files["Markdown and<br/>text files"] --> split["Cut at headings,<br/>about 1,200 characters"]
-    split --> fts[("Word index<br/>FTS5")]
-    split -->|"if turned on"| embed["Embeddings<br/>Ollama or a provider"]
-    embed --> vec[("Vectors")]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/rag-indexing-dark.png"><img src="diagrams/rag-indexing-light.png" width="880" alt="Indexing a knowledge folder"></picture>
 
 **Answering**
 
-```mermaid
-flowchart LR
-    q["Question"] --> grants["Folders this<br/>agent holds"]
-    grants --> kw["Search by words"]
-    grants --> sem["Search by meaning"]
-    kw --> rrf["Reciprocal<br/>rank fusion"]
-    sem --> rrf
-    rrf --> top["Best 6<br/>passages"]
-    top --> ans["Answer with<br/>citations"]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/rag-answering-dark.png"><img src="diagrams/rag-answering-light.png" width="880" alt="Answering from a knowledge folder"></picture>
 
 A passage's score is the sum, over the two lists, of `1 / (60 + rank)`. A passage high on either list comes out high, and the two kinds of score never have to be compared.
 
@@ -711,17 +351,7 @@ More in the README: [RAG / Agent Knowledge Bases](../README.md#rag--agent-knowle
 
 The model never draws pixels. It writes a *scene*, a JSON description with layers, timing and 3D objects, and the engine in the window draws it.
 
-```mermaid
-flowchart TB
-    model["Model"] -->|"changes to the scene"| tool["motion tools"]
-    tool --> lint["Checks<br/>format · overlaps · timing"]
-    lint -->|"problems"| model
-    lint --> versions[("Scene versions")]
-    versions --> engine["Engine in the window<br/>three.js · canvas · audio"]
-    engine -->|"frames to look at"| model
-    engine --> export["Encodes the video<br/>on the user's computer"]
-    export --> file["MP4 file"]
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/video-dark.png"><img src="diagrams/video-light.png" width="450" alt="From a scene to a video"></picture>
 
 The agent needs the window for anything that draws. It keeps a stream open to it: a request goes down, and the answer comes back by POST (`motion/bridge.py`). If no window is open, the tools use the checks Python can do alone.
 
@@ -733,172 +363,19 @@ The main database is `rafiq.db`, in SQLite. These are the main tables. A solid l
 
 **Models and tasks**
 
-```mermaid
-erDiagram
-    auth_accounts |o--o{ llm_models : "signs in"
-    llm_models ||--o{ tasks : "runs"
-    tasks ||--o{ task_events : "has steps"
-    auth_accounts {
-        string id PK
-        string provider
-        string label
-        string secret_ref "name in the vault"
-        string status
-        datetime expires_at
-    }
-    llm_models {
-        string id PK
-        string name
-        string provider
-        string model_id
-        string api_key_ref "name in the vault"
-        string auth_method
-        string account_id FK
-        string fallback_model_id
-        json options
-    }
-    tasks {
-        string id PK
-        string title
-        string prompt
-        string model_id FK
-        string working_dir
-        json paths "what it may change"
-        json depends_on
-        json git
-        string mode
-        string plan
-        json issue
-        string status
-    }
-    task_events {
-        string id PK
-        string task_id FK
-        string type
-        json payload
-        datetime created_at
-    }
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/data-models-tasks-dark.png"><img src="diagrams/data-models-tasks-light.png" width="435" alt="Tables: models and tasks"></picture>
 
 **Chats.** `chats.model_id` names a row of `llm_models`. Tasks and designs carry a `workspace_id` too.
 
-```mermaid
-erDiagram
-    chats ||--o{ chat_messages : "has"
-    workspaces |o..o{ chats : "groups"
-    workspaces {
-        string id PK
-        string name
-        string instructions
-        float daily_budget_usd
-        json brand_kit
-    }
-    chats {
-        string id PK
-        string title
-        string model_id
-        string mode "chat, design or motion"
-        string working_dir
-        string summary
-        string workspace_id
-    }
-    chat_messages {
-        string id PK
-        string chat_id FK
-        string role
-        string content
-        json parts "steps and permission cards"
-        json attachments
-        json usage
-    }
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/data-chats-dark.png"><img src="diagrams/data-chats-light.png" width="464" alt="Tables: chats"></picture>
 
 **Schedules and trackers.** `schedule_runs.task_id` names the task that was started.
 
-```mermaid
-erDiagram
-    schedules ||..o{ schedule_runs : "started"
-    integrations ||..o{ integration_actions : "recorded"
-    integrations ||..o{ issue_notices : "noticed"
-    schedules {
-        string id PK
-        string title
-        string prompt
-        string kind "timed, folder, clipboard or app"
-        datetime next_run_at
-        bool enabled
-    }
-    schedule_runs {
-        string id PK
-        string schedule_id
-        string task_id
-        string error
-    }
-    integrations {
-        string id PK
-        string provider
-        json config
-        string secret_ref "name in the vault"
-        json settings
-    }
-    integration_actions {
-        string id PK
-        string integration_id
-        string key
-        string action
-        json undo
-        json source "who asked for it"
-    }
-    issue_notices {
-        string id PK
-        string integration_id
-        string kind
-        string key
-        datetime read_at
-    }
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/data-schedules-trackers-dark.png"><img src="diagrams/data-schedules-trackers-light.png" width="880" alt="Tables: schedules and trackers"></picture>
 
 **Designs and videos.** Each one belongs to a chat, through `chat_id`.
 
-```mermaid
-erDiagram
-    motion_projects ||..o{ motion_versions : "has"
-    motion_projects ||..o{ motion_renders : "exported"
-    motion_projects ||..o{ motion_assets : "uses"
-    designs {
-        string id PK
-        string chat_id
-        json files
-        json identity
-        string status
-    }
-    motion_projects {
-        string id PK
-        string chat_id
-        json scene
-        int version
-    }
-    motion_versions {
-        string id PK
-        string project_id
-        int number
-        json scene
-        string author
-    }
-    motion_renders {
-        string id PK
-        string project_id
-        string path
-        string status
-    }
-    motion_assets {
-        string id PK
-        string project_id
-        string kind
-        string source
-        string license
-    }
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/data-designs-videos-dark.png"><img src="diagrams/data-designs-videos-light.png" width="880" alt="Tables: designs and videos"></picture>
 
 The other tables: `usage_records` (one row per model call), `memories`, `prompts`, `task_templates`, `suggestions`, `radio_episodes`, `attachments`, `design_identities`, `mcp_servers`, `notify_channels` and `settings` (one JSON value per key).
 
@@ -920,31 +397,7 @@ The other tables: `usage_records` (one row per model call), `memories`, `prompts
 
 The model's output is treated as untrusted: a web page or a file it reads could tell it to do something harmful. So the model can only *ask* for an action, and code outside the model decides.
 
-```mermaid
-flowchart TB
-    subgraph outside["Not trusted"]
-        web["Web pages · files · issues"]
-        model["Model output"]
-    end
-    subgraph gate["The gate"]
-        policy["Permission policy"]
-        person(["The user"])
-        sandbox["System sandbox"]
-    end
-    subgraph protected["Protected"]
-        fs["Files"]
-        sys["Programs and system"]
-        ext["Accounts and trackers"]
-        vault[("Vault")]
-    end
-    web --> model
-    model -->|"asks for a tool"| policy
-    policy <--> person
-    policy --> fs
-    policy --> sandbox --> sys
-    policy --> ext
-    vault -->|"read by the agent only,<br/>never sent to the interface"| ext
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/security-dark.png"><img src="diagrams/security-light.png" width="880" alt="What stands between the model and the computer"></picture>
 
 | Threat | Protection |
 |---|---|
@@ -962,45 +415,11 @@ flowchart TB
 
 ## 20. Build, release and updates
 
-```mermaid
-flowchart TB
-    code["Code on GitHub"] --> ci["CI on every push<br/>lint · types · tests"]
-    code --> agent["PyInstaller<br/>freezes the agent"]
-    agent --> win["Windows installer<br/>built on the developer's PC"]
-    agent --> mac["macOS app<br/>built by GitHub Actions"]
-    win --> sign["Signed for the updater"]
-    mac --> sign
-    sign --> release["GitHub Release"]
-    release --> stable["Stable channel<br/>latest.json"]
-    release --> beta["Beta channel<br/>updates/beta.json"]
-    stable --> user(["The app checks, verifies and installs"])
-    beta --> user
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/release-dark.png"><img src="diagrams/release-light.png" width="601" alt="From code to an update"></picture>
 
 ### On the user's computer
 
-```mermaid
-flowchart TB
-    subgraph pc["The user's computer"]
-        subgraph install["Program folder"]
-            exe["Rafiq.exe"]
-            side["agent/<br/>frozen Python, nothing to install"]
-            cmd["rafiq.cmd"]
-        end
-        subgraph data["Data folder"]
-            dbs[("Databases")]
-            skills["Skills · attachments"]
-            info["agent.json<br/>while it runs"]
-        end
-        keychain[("System vault")]
-    end
-    exe --> side
-    cmd --> side
-    side --> dbs
-    side --> skills
-    side --> info
-    side --> keychain
-```
+<picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/deployment-dark.png"><img src="diagrams/deployment-light.png" width="880" alt="On the user's computer"></picture>
 
 The program and the data are apart, so an update replaces the first and never touches the second.
 

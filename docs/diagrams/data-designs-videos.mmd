@@ -1,0 +1,37 @@
+erDiagram
+    motion_projects ||..o{ motion_versions : "has"
+    motion_projects ||..o{ motion_renders : "exported"
+    motion_projects ||..o{ motion_assets : "uses"
+    designs {
+        string id PK
+        string chat_id
+        json files
+        json identity
+        string status
+    }
+    motion_projects {
+        string id PK
+        string chat_id
+        json scene
+        int version
+    }
+    motion_versions {
+        string id PK
+        string project_id
+        int number
+        json scene
+        string author
+    }
+    motion_renders {
+        string id PK
+        string project_id
+        string path
+        string status
+    }
+    motion_assets {
+        string id PK
+        string project_id
+        string kind
+        string source
+        string license
+    }

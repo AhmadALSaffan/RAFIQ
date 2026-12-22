@@ -1,0 +1,29 @@
+sequenceDiagram
+    actor U as User
+    participant V as Interface
+    participant C as ChatTurn
+    participant L as Agent loop
+    participant M as Model
+    participant T as Tool
+    U->>V: writes a message
+    V->>C: POST …/messages
+    C->>C: saves it, picks the model
+    C-->>V: SSE: start
+    C->>C: builds the context
+    C->>L: runs the loop
+    L->>M: request with the tools
+    M-->>L: text, piece by piece
+    L-->>V: SSE: text
+    M-->>L: call filesystem_edit
+    L->>T: preview
+    T-->>L: the diff
+    L-->>V: SSE: permission and diff
+    U->>V: Allow
+    V->>C: POST …/permissions/{id}
+    L->>T: run
+    T-->>L: result
+    L-->>V: SSE: tool result
+    L->>M: request with the result
+    M-->>L: the final answer
+    C->>C: saves reply, steps, cost
+    C-->>V: SSE: done

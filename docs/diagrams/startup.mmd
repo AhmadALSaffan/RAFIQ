@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor U as User
+    participant S as Tauri shell
+    participant A as Agent
+    participant V as Interface
+    U->>S: opens Rafiq
+    S->>S: finds a free port, makes a 32-byte token
+    S->>S: stops an agent left by a terminal, if there is one
+    S->>A: starts rafiq-agent with the port and token
+    S->>S: ties the agent's life to the app's
+    A->>A: opens the database, adds missing columns
+    A->>A: puts queued tasks back in line
+    A->>A: starts schedules, triggers, indexing, issue watching
+    V->>S: get_api_config
+    S-->>V: address and token
+    loop until it answers
+        V->>A: GET /health
+    end
+    A-->>V: ready
+    V->>U: home page

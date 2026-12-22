@@ -1,0 +1,23 @@
+flowchart TB
+    subgraph outside["Not trusted"]
+        web["Web pages · files · issues"]
+        model["Model output"]
+    end
+    subgraph gate["The gate"]
+        policy["Permission policy"]
+        person(["The user"])
+        sandbox["System sandbox"]
+    end
+    subgraph protected["Protected"]
+        fs["Files"]
+        sys["Programs and system"]
+        ext["Accounts and trackers"]
+        vault[("Vault")]
+    end
+    web --> model
+    model -->|"asks for a tool"| policy
+    policy <--> person
+    policy --> fs
+    policy --> sandbox --> sys
+    policy --> ext
+    vault -->|"read by the agent only,<br/>never sent to the interface"| ext

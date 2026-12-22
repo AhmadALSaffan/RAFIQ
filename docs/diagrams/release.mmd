@@ -1,0 +1,12 @@
+flowchart TB
+    code["Code on GitHub"] --> ci["CI on every push<br/>lint · types · tests"]
+    code --> agent["PyInstaller<br/>freezes the agent"]
+    agent --> win["Windows installer<br/>built on the developer's PC"]
+    agent --> mac["macOS app<br/>built by GitHub Actions"]
+    win --> sign["Signed for the updater"]
+    mac --> sign
+    sign --> release["GitHub Release"]
+    release --> stable["Stable channel<br/>latest.json"]
+    release --> beta["Beta channel<br/>updates/beta.json"]
+    stable --> user(["The app checks, verifies and installs"])
+    beta --> user

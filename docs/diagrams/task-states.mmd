@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> queued: created
+    queued --> running: its files are free and its dependencies are done
+    queued --> failed: a task it depends on failed
+    queued --> cancelled: stopped by the user
+    running --> planned: plan-first, the plan is written
+    planned --> queued: plan approved
+    planned --> cancelled: plan refused
+    running --> completed: the work is done
+    running --> failed: an error, or the app closed
+    running --> cancelled: stopped by the user
+    failed --> queued: resumed
+    cancelled --> queued: resumed
+    completed --> [*]

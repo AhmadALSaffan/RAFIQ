@@ -1,0 +1,28 @@
+erDiagram
+    chats ||--o{ chat_messages : "has"
+    workspaces |o..o{ chats : "groups"
+    workspaces {
+        string id PK
+        string name
+        string instructions
+        float daily_budget_usd
+        json brand_kit
+    }
+    chats {
+        string id PK
+        string title
+        string model_id
+        string mode "chat, design or motion"
+        string working_dir
+        string summary
+        string workspace_id
+    }
+    chat_messages {
+        string id PK
+        string chat_id FK
+        string role
+        string content
+        json parts "steps and permission cards"
+        json attachments
+        json usage
+    }

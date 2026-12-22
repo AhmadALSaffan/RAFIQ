@@ -1,0 +1,32 @@
+flowchart TB
+    subgraph L1["1 · API"]
+        api["api · schemas<br/>routes, input checks, response shapes"]
+    end
+    subgraph L2["2 · Core"]
+        chat["chat_service<br/>one chat turn"]
+        manager["manager<br/>tasks side by side"]
+        issues["issues<br/>the door to trackers"]
+        runtime["agent_runtime<br/>one task · permissions"]
+        loop["loop<br/>model and tools"]
+    end
+    subgraph L3["3 · Capabilities"]
+        llm["llm · auth<br/>models and sign-in"]
+        tools["tools · skills · mcp_bridge<br/>what the model can do"]
+        integrations["integrations<br/>12 trackers"]
+        motion["motion<br/>video"]
+    end
+    subgraph L4["4 · Storage"]
+        storage[("db · models · secrets")]
+    end
+    api --> chat
+    api --> manager
+    api --> issues
+    manager --> runtime
+    chat --> loop
+    runtime --> loop
+    loop --> llm
+    loop --> tools
+    tools --> motion
+    issues --> integrations
+    L2 --> L4
+    L3 --> L4

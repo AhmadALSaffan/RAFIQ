@@ -1,0 +1,17 @@
+flowchart TD
+    call(["Tool call"]) --> ro{"read_only?"}
+    ro -- yes --> allow(["Allow"])
+    ro -- no --> mode{"The group's setting"}
+    mode -- deny --> deny(["Refuse"])
+    mode -- auto --> step{"Step-by-step task?"}
+    step -- no --> allow
+    mode -- ask --> sand{"A command, in the strict sandbox,<br/>with «run without asking» on?"}
+    sand -- yes --> step
+    step -- yes --> card
+    sand -- no --> review{"Smart approvals on, and<br/>the reviewer says safe?"}
+    review -- yes --> allow
+    review -- no --> card["Show the card and wait"]
+    card --> answer{"The user's answer"}
+    answer -- allow --> allow
+    answer -- "always allow" --> save["Set the group to auto"] --> allow
+    answer -- refuse --> deny

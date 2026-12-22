@@ -1,0 +1,40 @@
+erDiagram
+    schedules ||..o{ schedule_runs : "started"
+    integrations ||..o{ integration_actions : "recorded"
+    integrations ||..o{ issue_notices : "noticed"
+    schedules {
+        string id PK
+        string title
+        string prompt
+        string kind "timed, folder, clipboard or app"
+        datetime next_run_at
+        bool enabled
+    }
+    schedule_runs {
+        string id PK
+        string schedule_id
+        string task_id
+        string error
+    }
+    integrations {
+        string id PK
+        string provider
+        json config
+        string secret_ref "name in the vault"
+        json settings
+    }
+    integration_actions {
+        string id PK
+        string integration_id
+        string key
+        string action
+        json undo
+        json source "who asked for it"
+    }
+    issue_notices {
+        string id PK
+        string integration_id
+        string kind
+        string key
+        datetime read_at
+    }

@@ -1,0 +1,40 @@
+flowchart LR
+    user(["User"])
+    time(["Clock · folder ·<br/>clipboard · program"])
+    model(["AI model"])
+    tracker(["Issue tracker"])
+
+    subgraph rafiq["Rafiq"]
+        direction TB
+        u1(["Connect a model"])
+        u2(["Chat"])
+        u3(["Ask about selected text"])
+        u4(["Run a task"])
+        u5(["Approve or refuse a step"])
+        u6(["Review and apply changes"])
+        u7(["Schedule or trigger a task"])
+        u8(["Work on an issue"])
+        u9(["Answer from my files"])
+        u10(["Design a page or a video"])
+        u11(["Back up and restore"])
+    end
+
+    user --> u1
+    user --> u2
+    user --> u3
+    user --> u4
+    user --> u5
+    user --> u6
+    user --> u7
+    user --> u8
+    user --> u9
+    user --> u10
+    user --> u11
+    time --> u7
+    u2 --> model
+    u4 --> model
+    u8 --> tracker
+    u2 -. may need .-> u5
+    u4 -. may need .-> u5
+    u7 -. starts .-> u4
+    u8 -. starts .-> u4

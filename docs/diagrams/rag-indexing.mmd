@@ -1,0 +1,5 @@
+flowchart LR
+    files["Markdown and<br/>text files"] --> split["Cut at headings,<br/>about 1,200 characters"]
+    split --> fts[("Word index<br/>FTS5")]
+    split -->|"if turned on"| embed["Embeddings<br/>Ollama or a provider"]
+    embed --> vec[("Vectors")]

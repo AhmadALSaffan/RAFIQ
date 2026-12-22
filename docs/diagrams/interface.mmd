@@ -1,0 +1,11 @@
+flowchart TB
+    main["App.tsx<br/>routes"] --> gate["BootGate<br/>waits for the agent"]
+    gate --> shellc["Shell<br/>rail · tabs · toasts"]
+    shellc --> routes["routes<br/>one file per page"]
+    routes --> features["features<br/>chat · tasks · work · motion · notes …"]
+    features --> components["components<br/>shared parts"]
+    features --> apic["lib/api<br/>one module per domain"]
+    features --> i18n["i18n<br/>ar · en · ru"]
+    components --> i18n
+    apic --> client["client.ts<br/>address · token · errors"]
+    client -->|"HTTP · SSE · WebSocket"| agent["Agent"]

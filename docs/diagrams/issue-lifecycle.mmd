@@ -1,0 +1,14 @@
+sequenceDiagram
+    actor U as User
+    participant T as Task
+    participant I as Tracker
+    participant G as Git host
+    U->>T: start a task from an issue
+    T->>I: move it to In Progress
+    T->>T: does the work
+    T->>T: commits it to rafiq/KEY-12-short-title
+    T->>U: may I push it and open a pull request?
+    U-->>T: yes
+    T->>G: push the branch, open the pull request
+    T->>I: comment with a summary and the link
+    T->>I: log the time, move it to review

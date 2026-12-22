@@ -1,0 +1,13 @@
+flowchart LR
+    user(["User"]) --> rafiq
+    terminal["Terminal<br/>the rafiq command"] --> rafiq
+    editor["Code editors<br/>Agent Client Protocol"] --> rafiq
+    rafiq["Rafiq<br/>on the user's computer"]
+    rafiq --> cloud["Model providers<br/>Anthropic · OpenAI · Gemini · DeepSeek …"]
+    rafiq --> local["Local models<br/>Ollama · LM Studio"]
+    rafiq --> trackers["12 issue trackers<br/>Jira · Linear · GitHub · GitLab …"]
+    rafiq --> mcp["MCP servers"]
+    rafiq --> web["The web<br/>pages · search"]
+    rafiq --> team["Slack · Teams · Discord"]
+    rafiq --> releases["GitHub Releases<br/>updates"]
+    rafiq --> machine["The computer<br/>files · shell · browser · desktop"]

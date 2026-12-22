@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant R as Task
+    participant G as task_git
+    participant W as Worktree
+    participant P as The user's folder
+    R->>G: prepare
+    G->>P: snapshot, including what isn't committed
+    G->>W: a worktree at that snapshot
+    R->>W: edits files, runs commands
+    R->>G: settle
+    G->>W: records the result
+    alt completed, and the changes fit
+        G->>P: applies the patch
+    else the changes don't fit
+        G->>G: marks it conflict, for the user to decide
+    else the task didn't complete
+        G->>G: marks it pending, applies nothing
+    end
+    G->>W: removes the worktree

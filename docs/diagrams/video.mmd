@@ -1,0 +1,9 @@
+flowchart TB
+    model["Model"] -->|"changes to the scene"| tool["motion tools"]
+    tool --> lint["Checks<br/>format · overlaps · timing"]
+    lint -->|"problems"| model
+    lint --> versions[("Scene versions")]
+    versions --> engine["Engine in the window<br/>three.js · canvas · audio"]
+    engine -->|"frames to look at"| model
+    engine --> export["Encodes the video<br/>on the user's computer"]
+    export --> file["MP4 file"]

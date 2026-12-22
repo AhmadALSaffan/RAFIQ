@@ -1,0 +1,25 @@
+classDiagram
+    class TaskManager {
+        +enqueue(task_id, working_dir, paths, depends_on)
+        +cancel(task_id)
+        +recover()
+        +emit_event(task_id, type, payload)
+        +await_permission(task_id, event_id)
+        +resolve_permission(event_id, answer)
+    }
+    class Claim {
+        +overlaps(other) bool
+    }
+    class Integration {
+        <<abstract>>
+        +spec
+        +capabilities
+        +verify() Account
+        +list_issues()
+        +get_issue(key) Issue
+        +supports(capability) bool
+    }
+    TaskManager o-- Claim
+    Integration <|-- JiraIntegration
+    Integration <|-- LinearIntegration
+    Integration <|-- GitHubIntegration

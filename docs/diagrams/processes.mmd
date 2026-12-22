@@ -1,0 +1,19 @@
+flowchart TB
+    subgraph app["Rafiq.exe · Rust and WebView"]
+        shell["Tauri shell<br/>window · tray · shortcut · updates"]
+        ui["React interface"]
+        shell <-->|"Tauri commands"| ui
+    end
+    subgraph agentp["rafiq-agent · Python"]
+        api["FastAPI on 127.0.0.1"]
+        engine["Agent core"]
+        api --> engine
+    end
+    shell -->|"starts it with a port and a token"| api
+    ui -->|"HTTP and bearer token"| api
+    api -->|"SSE: chat replies"| ui
+    api -->|"WebSocket: task steps"| ui
+    engine --> db[("rafiq.db<br/>SQLite")]
+    engine --> vault[("System vault<br/>Credential Manager or Keychain")]
+    engine --> children["Child processes<br/>commands · Edge · MCP servers"]
+    cli["rafiq in a terminal<br/>or a code editor"] -->|"port and token from agent.json"| api
