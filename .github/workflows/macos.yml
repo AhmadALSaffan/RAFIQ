@@ -6,7 +6,7 @@
 # it to the `macos` release is a separate, manual step.
 #
 # The phone service's desktop half is not in this repository. When the RAFIQ_PRIVATE_PATCH
-# secret is set (a gzipped, base64 patch), it's applied before building; without it the build
+# secret is set (a patch, xz then base64), it's applied before building; without it the build
 # is the public app, without "Rafiq from your phone".
 
 name: macOS build
@@ -33,7 +33,7 @@ jobs:
             echo "::warning::RAFIQ_PRIVATE_PATCH isn't set: building without the phone service"
             exit 0
           fi
-          echo "$PATCH" | base64 --decode | gunzip | git apply --whitespace=nowarn
+          echo "$PATCH" | base64 --decode | python3 -c "import lzma, sys; sys.stdout.buffer.write(lzma.decompress(sys.stdin.buffer.read()))" | git apply --whitespace=nowarn
           echo "applied"
 
       - uses: actions/setup-python@v6
