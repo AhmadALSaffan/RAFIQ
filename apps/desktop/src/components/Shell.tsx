@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   ChatIcon,
@@ -23,7 +23,10 @@ import {
 } from "./Icons";
 import { CommandPalette, usePaletteShortcut } from "./CommandPalette";
 import { useTheme } from "../lib/theme";
-import { getRadioToday, getSettings, getTask, listChats, listDesigns, listMotionProjects, listSuggestions, listTasks, quietly } from "../lib/api";
+import { getRadioToday, getSettings, getTask, listSuggestions, quietly } from "../lib/api";
+import { useCell, type Cell } from "../lib/cached";
+import { designsCell, motionCell, tasksCell } from "../lib/lists";
+import { chatsCell, useChatWatcher } from "../features/chat/chatStore";
 import { offerText } from "../features/ambient/Suggestions";
 import { closeTab, neighbourAfterClose, openTab, pruneTabs, tabFor, useTabs, type AppTab } from "../lib/tabs";
 import { notify, syncBackground } from "../lib/background";
@@ -52,6 +55,9 @@ const navItems = [
   { to: "/integrations", label: t("الربط"), Icon: LinkIcon },
 ];
 
+/** The tabs take their titles from lists the pages keep fresh; they don't ask for more. */
+const SHARED = { maxAge: 60_000 };
+
 /** The sections the creative hub's rail button stands for. */
 const CREATIVE = ["/create", "/designs", "/motion", "/notes"];
 
@@ -60,48 +66,55 @@ export const RAIL = 60;
 /** The top bar's height (tabs). */
 export const TOPBAR = 44;
 
-/** Titles for the open tabs, looked up from the lists (refreshed when tabs change). */
+/** Titles for the open tabs, from the lists the pages share (chatStore.ts, lists.ts), so a
+ *  chat that just got its name shows it here at the same moment. */
 function useTabTitles(tabs: AppTab[]): Map<string, string> {
-  const [titles, setTitles] = useState<Map<string, string>>(new Map());
-  const key = tabs.map((t) => t.path).join("|");
+  const chats = useCell(chatsCell, SHARED).data;
+  const tasks = useCell(tasksCell, SHARED).data;
+  const designs = useCell(designsCell, SHARED).data;
+  const motions = useCell(motionCell, SHARED).data;
+  const titles = useMemo(() => {
+    const map = new Map<string, string>();
+    chats?.forEach((c) => map.set(`/chat/${c.id}`, c.title));
+    tasks?.forEach((x) => map.set(`/tasks/${x.id}`, x.title));
+    designs?.forEach((d) => map.set(`/designs/${d.id}`, d.title));
+    motions?.forEach((m) => map.set(`/motion/${m.id}`, m.title));
+    return map;
+  }, [chats, tasks, designs, motions]);
+
+  // A tab the list doesn't know is either brand new or deleted: the list is asked again, and
+  // the tab goes away if it still isn't there.
+  const unknown = tabs.filter((tab) => !titles.has(tab.path)).map((tab) => `${tab.kind} ${tab.path}`).join("|");
   useEffect(() => {
-    if (!tabs.length) return;
+    if (!unknown) return;
     let alive = true;
-    Promise.all([
-      listChats(undefined, true).catch(() => null),
-      listTasks().catch(() => null),
-      listDesigns().catch(() => null),
-      listMotionProjects().catch(() => null),
-    ]).then(([chats, tasks, designs, motions]) => {
-      if (!alive) return;
-      const map = new Map<string, string>();
-      chats?.forEach((c) => map.set(`/chat/${c.id}`, c.title));
-      tasks?.forEach((x) => map.set(`/tasks/${x.id}`, x.title));
-      designs?.forEach((d) => map.set(`/designs/${d.id}`, d.title));
-      motions?.forEach((m) => map.set(`/motion/${m.id}`, m.title));
-      setTitles(map);
-      // A tab whose chat/task/design was deleted goes away (only once its list loaded).
-      pruneTabs((tab) => {
-        const list = tab.kind === "chat" ? chats : tab.kind === "task" ? tasks : tab.kind === "motion" ? motions : designs;
-        return list === null || map.has(tab.path);
-      });
-    });
+    const kinds = new Set(unknown.split("|").map((x) => x.split(" ")[0]));
+    for (const kind of kinds) {
+      const source: Cell<{ id: string }[]> = (kind === "chat" ? chatsCell : kind === "task" ? tasksCell : kind === "motion" ? motionCell : designsCell) as never;
+      source
+        .refresh()
+        .then((list) => {
+          if (alive) pruneTabs((tab) => tab.kind !== kind || list.some((x) => tab.path.endsWith(`/${x.id}`)));
+        })
+        .catch(() => undefined);
+    }
     return () => {
       alive = false;
     };
-    // `key` stands for the tab list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [unknown]);
   return titles;
 }
+
+const NO_TASKS: TaskSummary[] = [];
 
 /** Polls the task list app-wide: drives the nav lamp/badge and raises toasts for tasks that
  *  need approval or just finished — tasks the chat starts run in the background, so the user
  *  might be anywhere when they need attention. */
 function useTaskWatcher(currentPath: string, navigate: (to: string) => void) {
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  const [tasks, setTasks] = useState<TaskSummary[]>(NO_TASKS);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const previous = useRef<Map<string, TaskSummary> | null>(null);
+  const seen = useRef<TaskSummary[] | null>(null);
   const dismissed = useRef(new Set<string>());
   const pathRef = useRef(currentPath);
   pathRef.current = currentPath;
@@ -111,11 +124,13 @@ function useTaskWatcher(currentPath: string, navigate: (to: string) => void) {
     const check = async () => {
       let list: TaskSummary[];
       try {
-        list = await quietly(() => listTasks());
+        list = await quietly(() => tasksCell.refresh());
       } catch {
         return;
       }
-      if (!alive) return;
+      // The same list as last time: nothing to say, nothing to draw.
+      if (!alive || list === seen.current) return;
+      seen.current = list;
       setTasks(list);
 
       const before = previous.current;
@@ -142,7 +157,8 @@ function useTaskWatcher(currentPath: string, navigate: (to: string) => void) {
         });
         for (const task of list) {
           const old = before.get(task.id);
-          const onPage = pathRef.current === `/tasks/${task.id}`;
+          // Its card on the tasks page says it already.
+          const onPage = pathRef.current === `/tasks/${task.id}` || pathRef.current === "/tasks";
           const approvalId = `approval-${task.id}`;
           if (task.needs_approval && !onPage && !dismissed.current.has(approvalId) && !next.some((t) => t.id === approvalId)) {
             next = [...next, { id: approvalId, tone: "approval", title: t("رفيق بدّه إذنك"), body: task.title, actionLabel: t("افتح المهمة"), onAction: () => navigate(`/tasks/${task.id}`) }];
@@ -196,6 +212,83 @@ async function notifyResult(task: TaskSummary) {
   await notify(task.title, text ? (text.length > 240 ? `${text.slice(0, 239)}…` : text) : t("خلصت مهمة"));
 }
 
+/** Every chat, task or design the user opens gets a tab along the top. On its own, so a title
+ *  that changes doesn't draw the whole window again. */
+function TabStrip({ path, navigate }: { path: string; navigate: (to: string) => void }) {
+  const tabs = useTabs();
+  const titles = useTabTitles(tabs);
+  useEffect(() => {
+    const tab = tabFor(path);
+    if (tab) openTab(tab);
+  }, [path]);
+  const activeTab = tabFor(path)?.path ?? null;
+  function close(tab: AppTab) {
+    if (tab.path === activeTab) navigate(neighbourAfterClose(tabs, tab.path));
+    closeTab(tab.path);
+  }
+  return (
+    <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label={t("التبويبات")} style={{ scrollbarWidth: "none" }}>
+      <AnimatePresence initial={false}>
+        {tabs.map((tab) => {
+          const active = tab.path === activeTab;
+          const title = titles.get(tab.path) ?? (tab.kind === "chat" ? t("محادثة") : tab.kind === "task" ? t("مهمة") : tab.kind === "motion" ? t("موشن") : t("تصميم"));
+          const Icon = tab.kind === "chat" ? ChatIcon : tab.kind === "task" ? TasksIcon : tab.kind === "motion" ? MovieIcon : SparkIcon;
+          return (
+            <motion.div
+              key={tab.path}
+              layout="position"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12 } }}
+              transition={snappy}
+              className="group relative flex max-w-[200px] shrink-0 items-center rounded-lg"
+              onAuxClick={(e) => e.button === 1 && close(tab)}
+            >
+              {active && (
+                <motion.span layoutId="tab-active" className="absolute inset-0 rounded-lg" style={{ background: "var(--color-surface)" }} transition={snappy} />
+              )}
+              <button
+                onClick={() => navigate(tab.path)}
+                className="relative flex min-w-0 items-center gap-1.5 py-1.5 ps-2.5 pe-1 text-xs"
+                style={{ color: active ? "var(--color-ink)" : "var(--color-ink-muted)", fontWeight: active ? 500 : 400 }}
+                title={title}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate" dir="auto">
+                  {title}
+                </span>
+              </button>
+              <button
+                onClick={() => close(tab)}
+                aria-label={t("سكّر التبويب")}
+                title={t("سكّر التبويب")}
+                className={`relative me-1 rounded p-0.5 transition-opacity hover:bg-[var(--color-surface-2)] ${active ? "opacity-70" : "opacity-0 group-hover:opacity-70 focus-visible:opacity-70"}`}
+              >
+                <XIcon className="h-3 w-3" />
+              </button>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
+      <button
+        onClick={() => navigate("/chat")}
+        aria-label={t("محادثة جديدة")}
+        title={t("محادثة جديدة")}
+        className="shrink-0 rounded-[8px] p-1.5 transition-colors hover:bg-[var(--color-surface)]"
+        style={{ color: "var(--color-ink-muted)" }}
+      >
+        <PlusIcon className="h-4 w-4" />
+      </button>
+    </nav>
+  );
+}
+
+/** Says when a reply nobody is watching has finished. Draws nothing. */
+function ChatWatcher({ navigate }: { navigate: (to: string) => void }) {
+  useChatWatcher(navigate);
+  return null;
+}
+
 export function Shell() {
   const { theme, toggle } = useTheme();
   const layout = useLayout();
@@ -207,7 +300,14 @@ export function Shell() {
     return () => window.removeEventListener("resize", fit);
   }, []);
   const location = useLocation();
-  const navigate = useNavigate();
+  // `useNavigate` hands out a new function on every page; what listens for the whole life of
+  // the app keeps one.
+  const latestNavigate = useRef<(to: string) => void>(() => undefined);
+  const moved = useNavigate();
+  useLayoutEffect(() => {
+    latestNavigate.current = (to) => void moved(to);
+  });
+  const navigate = useCallback((to: string) => latestNavigate.current(to), []);
   const { running, queued, approvals, toasts, dismiss } = useTaskWatcher(location.pathname, navigate);
   const unreadNotices = useIssueNotices(navigate);
 
@@ -266,20 +366,9 @@ export function Shell() {
   }, [navigate]);
   const section = "/" + (location.pathname.split("/")[1] ?? "");
   // Chat and the design workspace fill the window and scroll their own panes.
-  const fullHeight = section === "/chat" || section === "/notes" || /^\/(designs|motion)\/.+/.test(location.pathname);
-
-  // Every chat, task or design the user opens gets a tab along the top.
-  const tabs = useTabs();
-  const titles = useTabTitles(tabs);
-  useEffect(() => {
-    const tab = tabFor(location.pathname);
-    if (tab) openTab(tab);
-  }, [location.pathname]);
-  const activeTab = tabFor(location.pathname)?.path ?? null;
-  function close(tab: AppTab) {
-    if (tab.path === activeTab) navigate(neighbourAfterClose(tabs, tab.path));
-    closeTab(tab.path);
-  }
+  // Home fills its foot with the latest work: the globe behind it would only be in the way.
+  const globeHidden = location.pathname === "/";
+  const fullHeight = section === "/chat" || section === "/notes" || location.pathname === "/create" || section === "/work" || /^\/(designs|motion)\/.+/.test(location.pathname);
 
   // Ctrl+K from anywhere; any page change closes it.
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -287,6 +376,17 @@ export function Shell() {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   usePaletteShortcut(togglePalette);
   useEffect(() => setPaletteOpen(false), [location.pathname]);
+
+  // The pages share one scrolling box: a new page starts at its top, and going back returns
+  // to where that page was.
+  const mainRef = useRef<HTMLElement>(null);
+  const scrolled = useRef(new Map<string, number>());
+  const cameBack = useNavigationType() === "POP";
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (main) main.scrollTop = cameBack ? (scrolled.current.get(location.pathname) ?? 0) : 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the page changes
+  }, [location.pathname]);
 
   const railButton = "relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors";
 
@@ -303,11 +403,8 @@ export function Shell() {
               {running && (
                 <motion.span
                   key="glow"
-                  className="pointer-events-none absolute start-0 top-0 h-6 w-6 rounded-md"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: [0.55, 0, 0.55], scale: [1, 1.45, 1] }}
+                  className="loop-glow pointer-events-none absolute start-0 top-0 h-6 w-6 rounded-md"
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
                   style={{ background: "var(--color-accent)", zIndex: -1 }}
                 />
               )}
@@ -317,59 +414,7 @@ export function Shell() {
             </span>
           </div>
 
-          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label={t("التبويبات")} style={{ scrollbarWidth: "none" }}>
-            <AnimatePresence initial={false}>
-              {tabs.map((tab) => {
-                const active = tab.path === activeTab;
-                const title = titles.get(tab.path) ?? (tab.kind === "chat" ? t("محادثة") : tab.kind === "task" ? t("مهمة") : tab.kind === "motion" ? t("موشن") : t("تصميم"));
-                const Icon = tab.kind === "chat" ? ChatIcon : tab.kind === "task" ? TasksIcon : tab.kind === "motion" ? MovieIcon : SparkIcon;
-                return (
-                  <motion.div
-                    key={tab.path}
-                    layout="position"
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12 } }}
-                    transition={snappy}
-                    className="group relative flex max-w-[200px] shrink-0 items-center rounded-lg"
-                    onAuxClick={(e) => e.button === 1 && close(tab)}
-                  >
-                    {active && (
-                      <motion.span layoutId="tab-active" className="absolute inset-0 rounded-lg" style={{ background: "var(--color-surface)" }} transition={snappy} />
-                    )}
-                    <button
-                      onClick={() => navigate(tab.path)}
-                      className="relative flex min-w-0 items-center gap-1.5 py-1.5 ps-2.5 pe-1 text-xs"
-                      style={{ color: active ? "var(--color-ink)" : "var(--color-ink-muted)", fontWeight: active ? 500 : 400 }}
-                      title={title}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate" dir="auto">
-                        {title}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => close(tab)}
-                      aria-label={t("سكّر التبويب")}
-                      title={t("سكّر التبويب")}
-                      className={`relative me-1 rounded p-0.5 transition-opacity hover:bg-[var(--color-surface-2)] ${active ? "opacity-70" : "opacity-0 group-hover:opacity-70 focus-visible:opacity-70"}`}
-                    >
-                      <XIcon className="h-3 w-3" />
-                    </button>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-            <button
-              onClick={() => navigate("/chat")}
-              aria-label={t("محادثة جديدة")}
-              title={t("محادثة جديدة")}
-              className="shrink-0 rounded-full p-1.5 transition-colors hover:bg-[var(--color-surface)]"
-              style={{ color: "var(--color-ink-muted)" }}
-            >
-              <PlusIcon className="h-4 w-4" />
-            </button>
-          </nav>
+          <TabStrip path={location.pathname} navigate={navigate} />
 
           <button
             onClick={() => setPaletteOpen(true)}
@@ -406,7 +451,7 @@ export function Shell() {
                           animate={{ scale: 1, opacity: 1 }}
                           exit={{ scale: 0, opacity: 0 }}
                           transition={snappy}
-                          className="num absolute -top-0.5 -end-0.5 min-w-4 rounded-full px-1 text-center text-[10px] font-medium"
+                          className="num absolute -top-0.5 -end-0.5 min-w-4 rounded-[8px] px-1 text-center text-[10px] font-medium"
                           style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
                           title={t("{0} بالدور", { 0: queued })}
                         >
@@ -416,12 +461,15 @@ export function Shell() {
                       {(running || approvals > 0) && (
                         <motion.span
                           key="lamp"
-                          className="absolute bottom-1 h-1.5 w-1.5 rounded-full"
-                          style={{ background: approvals > 0 ? "var(--color-pending)" : "var(--color-accent)" }}
-                          initial={{ scale: 0 }}
-                          animate={{ scale: approvals > 0 ? [1, 1.7, 1] : [1, 1.35, 1] }}
-                          exit={{ scale: 0 }}
-                          transition={{ duration: approvals > 0 ? 0.9 : 1.6, repeat: Infinity, ease: "easeInOut" }}
+                          className="loop-beat absolute bottom-1 h-1.5 w-1.5 rounded-[8px]"
+                          style={{
+                            background: approvals > 0 ? "var(--color-pending)" : "var(--color-accent)",
+                            animationDuration: approvals > 0 ? "0.9s" : undefined,
+                            ["--loop-to" as string]: approvals > 0 ? 1.7 : 1.35,
+                          }}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
                           title={approvals > 0 ? t("في مهمة بدها إذنك") : t("في مهمة شغّالة")}
                         />
                       )}
@@ -436,7 +484,7 @@ export function Shell() {
                           animate={{ scale: 1, opacity: 1 }}
                           exit={{ scale: 0, opacity: 0 }}
                           transition={snappy}
-                          className="num absolute -top-0.5 -end-0.5 min-w-4 rounded-full px-1 text-center text-[10px] font-medium"
+                          className="num absolute -top-0.5 -end-0.5 min-w-4 rounded-[8px] px-1 text-center text-[10px] font-medium"
                           style={{ background: "var(--color-accent)", color: "var(--color-on-accent, #fff)" }}
                           title={t("{0} تنبيه ما انقرا", { 0: unreadNotices })}
                         >
@@ -487,16 +535,22 @@ export function Shell() {
             </div>
           </nav>
 
-          <main className={`relative min-w-0 flex-1 ${fullHeight ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden overscroll-x-none"}`}>
-            {/* The globe behind the pages. The full-height workspaces cover it: there it's hidden
+          <main
+            ref={mainRef}
+            onScroll={(e) => {
+              if (e.target === e.currentTarget) scrolled.current.set(location.pathname, e.currentTarget.scrollTop);
+            }}
+            className={`relative min-w-0 flex-1 ${fullHeight ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden overscroll-x-none"}`}
+          >
+            {/* The globe behind the pages. The full-height workspaces and Home cover it: there it's hidden
                 and stops drawing, but stays built for the next page. */}
             {layout.globe && (
               <div
                 aria-hidden
                 className="pointer-events-none fixed z-0"
-                style={{ opacity: theme === "dark" ? 0.75 : 0.6, bottom: -globeSize * 0.28, insetInlineEnd: -globeSize * 0.22, visibility: fullHeight ? "hidden" : undefined }}
+                style={{ opacity: theme === "dark" ? 0.75 : 0.6, bottom: -globeSize * 0.28, insetInlineEnd: -globeSize * 0.22, visibility: fullHeight || globeHidden ? "hidden" : undefined }}
               >
-                <GlobeBackdrop dark={theme === "dark"} size={globeSize} paused={fullHeight} />
+                <GlobeBackdrop dark={theme === "dark"} size={globeSize} paused={fullHeight || globeHidden} />
               </div>
             )}
             <motion.div
@@ -509,13 +563,14 @@ export function Shell() {
               transition={{ duration: 0.2, ease: easeOutExpo }}
             >
               {/* A page that throws shows what went wrong; moving to another page clears it. */}
-              <PageErrorBoundary key={location.pathname}>
+              <PageErrorBoundary resetOn={location.pathname}>
                 <Outlet />
               </PageErrorBoundary>
             </motion.div>
           </main>
         </div>
       </div>
+      <ChatWatcher navigate={navigate} />
       <ToastStack toasts={toasts} onDismiss={dismiss} />
       <CommandPalette open={paletteOpen} onClose={closePalette} theme={theme} onToggleTheme={toggle} />
       <GuideDialog />

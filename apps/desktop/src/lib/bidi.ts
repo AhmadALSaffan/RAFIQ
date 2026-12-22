@@ -16,7 +16,9 @@ export const PDI = "\u2069";
 const BIDI_CONTROLS = /[\u2066-\u2069\u202a-\u202e\u200e\u200f]/g;
 
 /** A mention token, together with its isolate characters when they're present. */
-export const TOKEN_RE = /(^\/[^\s]*|[\u2066-\u2068]?[@#][^\s@#\u2066-\u2069]+\u2069?)/gm;
+// (An address or an e-mail holds the same characters — `https://x.com/#top`, `me@site.com` —
+// and isn't one.)
+export const TOKEN_RE = /(^\/[^\s]*|(?<![A-Za-z0-9._%+\-/?=&])[\u2066-\u2068]?[@#][^\s@#\u2066-\u2069]+\u2069?)/gm;
 
 /** Wraps a mention so it lays out left-to-right inside an Arabic line. */
 export function isolate(token: string): string {
@@ -48,9 +50,9 @@ export function splitTokens(text: string): TextChunk[] {
 }
 
 // Fenced blocks and inline code are left alone: their text is meant to be copied verbatim,
-// and it already renders left-to-right.
-const CODE_SPANS = /(```[\s\S]*?```|`[^`\n]*`)/g;
-const BARE_MENTION = /(?<![\u2066-\u2069\w])([@#][^\s@#\u2066-\u2069]+)/g;
+// and it already renders left-to-right. So are addresses: an invisible character breaks a link.
+const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]*`|\]\([^)\n]*\)|\$\$[\s\S]*?\$\$|https?:\/\/\S+)/g;
+const BARE_MENTION = /(?<![\u2066-\u2069\w/])([@#][^\s@#\u2066-\u2069]+)/g;
 
 /**
  * Adds isolate characters around mentions in Markdown text, so a Latin `@path` can't

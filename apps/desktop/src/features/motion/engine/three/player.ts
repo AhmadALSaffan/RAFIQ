@@ -9,8 +9,71 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GroundedSkybox } from "three/examples/jsm/objects/GroundedSkybox.js";
+
+// NASA ships many of its models Draco-compressed; the decoder sits in public/draco.
+let dracoLoader: DRACOLoader | null = null;
+const draco = () => (dracoLoader ??= new DRACOLoader().setDecoderPath("/draco/"));
+
+/** A 360° sky photo re-projected so its brightest band (a star map's Milky Way, along the
+ *  equator, its core at the picture's centre) runs across the view on a slant, and lifted so a
+ *  faint band shows: the equator rolled by `tilt` degrees about the axis through the centre,
+ *  each pixel scaled by `boost` and given a gentle curve. Done once, at load. */
+const tiltedCache = new WeakMap<HTMLCanvasElement, Map<string, HTMLCanvasElement>>();
+function tiltedPano(src: HTMLCanvasElement, tiltDeg: number, boost: number): HTMLCanvasElement {
+  const key = `${tiltDeg}|${boost}`;
+  const hit = tiltedCache.get(src)?.get(key);
+  if (hit) return hit;
+  const W = Math.min(4096, src.width - (src.width % 2));
+  const H = W / 2;
+  const scaled = document.createElement("canvas");
+  scaled.width = W;
+  scaled.height = H;
+  const sctx = scaled.getContext("2d")!;
+  sctx.drawImage(src, 0, 0, W, H);
+  const from = sctx.getImageData(0, 0, W, H).data;
+  const out = document.createElement("canvas");
+  out.width = W;
+  out.height = H;
+  const octx = out.getContext("2d")!;
+  const img = octx.createImageData(W, H);
+  const to = img.data;
+  const th = (tiltDeg * Math.PI) / 180;
+  const c = Math.cos(th);
+  const s = Math.sin(th);
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) lut[i] = Math.round(255 * Math.pow(Math.min(1, (i / 255) * boost), 0.85));
+  for (let py = 0; py < H; py++) {
+    const lat = (0.5 - (py + 0.5) / H) * Math.PI;
+    const cl = Math.cos(lat);
+    const y = Math.sin(lat);
+    for (let px = 0; px < W; px++) {
+      const lon = ((px + 0.5) / W - 0.5) * 2 * Math.PI;
+      const x = cl * Math.cos(lon);
+      const z = cl * Math.sin(lon);
+      const ys = y * c + z * s;
+      const zs = -y * s + z * c;
+      const u = Math.atan2(zs, x) / (2 * Math.PI) + 0.5;
+      const v = Math.asin(Math.max(-1, Math.min(1, ys))) / Math.PI + 0.5;
+      const sx = Math.min(W - 1, Math.max(0, Math.floor(u * W)));
+      const sy = Math.min(H - 1, Math.max(0, Math.floor((1 - v) * H)));
+      const a = (sy * W + sx) * 4;
+      const b = (py * W + px) * 4;
+      to[b] = lut[from[a]];
+      to[b + 1] = lut[from[a + 1]];
+      to[b + 2] = lut[from[a + 2]];
+      to[b + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  if (!tiltedCache.has(src)) tiltedCache.set(src, new Map());
+  tiltedCache.get(src)!.set(key, out);
+  return out;
+}
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -21,10 +84,11 @@ import { icon, loadIcons } from "../icons";
 import { outlineLines, type Contour, type Outline } from "../outline";
 import { outlinePath } from "../paths";
 import { canvasPaint, type Ctx } from "../render";
-import type { BrandKit, Layer, Light3, Material3, Material3Name, Object3, Scene, Scene3D, Vec3, Windows3 } from "../types";
+import type { BrandKit, EnvironmentSpec3, Layer, Light3, Material3, Material3Name, Object3, Post3, Scene, Scene3D, Vec3, Windows3 } from "../types";
 import { expandProps } from "./props";
 import { expandScene3D } from "./recipes";
 import { cameraState, ease3, hashString, latLon, noise3, objectState, partState, seeded, type State3 } from "./timeline";
+import { PostChain, TONE } from "./post";
 
 const DEG = Math.PI / 180;
 const MAX_SIDE = 4096;
@@ -42,7 +106,58 @@ function color3(kit: BrandKit, ref: string | undefined, fallback = "primary"): T
   return new THREE.Color(css.length === 9 ? css.slice(0, 7) : css);
 }
 
-const PRESET_COLOR: Partial<Record<Material3Name, string>> = { chrome: "#ffffff", metal: "#c9ced6", gold: "#ffc864", glass: "#ffffff", frosted: "#ffffff", holographic: "#c9d4ff" };
+const PRESET_COLOR: Partial<Record<Material3Name, string>> = { chrome: "#ffffff", metal: "#c9ced6", gold: "#ffc864", foil: "#d8a24a", glass: "#ffffff", frosted: "#ffffff", holographic: "#c9d4ff" };
+
+/** Crinkled multi-layer insulation (the gold foil on spacecraft): a tile of creases as a
+ *  normal map, made once. Random straight folds of random depth, summed and lightly blurred,
+ *  then turned into normals — so the foil catches the sun in a thousand small facets. */
+let foilNormals: THREE.CanvasTexture | null = null;
+function foilNormalMap(): THREE.CanvasTexture {
+  if (foilNormals) return foilNormals;
+  const N = 512;
+  const height = new Float32Array(N * N);
+  const rnd = seeded(0x9e3779b9);
+  for (let f = 0; f < 140; f++) {
+    // a fold: a line across the tile; height rises with distance on one side (a facet)
+    const a = rnd() * Math.PI;
+    const nx = Math.cos(a);
+    const ny = Math.sin(a);
+    const c = rnd() * N;
+    const depth = (rnd() - 0.5) * 2.2;
+    const width = 6 + rnd() * 40;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        // wrap so the tile repeats without a seam
+        let d = x * nx + y * ny - c;
+        d = ((d % N) + N * 1.5) % N - N / 2;
+        height[y * N + x] += depth * Math.max(0, 1 - Math.abs(d) / width);
+      }
+    }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = N;
+  const g = canvas.getContext("2d")!;
+  const img = g.createImageData(N, N);
+  const h = (x: number, y: number) => height[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = (h(x + 1, y) - h(x - 1, y)) * 0.9;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * 0.9;
+      const len = Math.hypot(dx, dy, 1);
+      const i = (y * N + x) * 4;
+      img.data[i] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+      img.data[i + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+      img.data[i + 2] = Math.round((1 / len) * 0.5 * 255 + 127);
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  foilNormals = new THREE.CanvasTexture(canvas);
+  foilNormals.colorSpace = THREE.NoColorSpace;
+  foilNormals.wrapS = foilNormals.wrapT = THREE.RepeatWrapping;
+  foilNormals.repeat.set(3, 3);
+  return foilNormals;
+}
 
 /** A loaded picture by asset name, as a texture (`color`: in sRGB, for colour and glow maps). */
 type TextureFor = (key: string | undefined, color: boolean) => THREE.Texture | null;
@@ -50,7 +165,7 @@ type TextureFor = (key: string | undefined, color: boolean) => THREE.Texture | n
 /** The asset names an object's surface pictures use. */
 function textureKeys(o: Object3): string[] {
   const spec = typeof o.material === "object" ? o.material : {};
-  return [o.texture, spec.map, spec.bumpMap, spec.normalMap, spec.roughnessMap, spec.emissiveMap].filter((k): k is string => Boolean(k));
+  return [o.texture, spec.map, spec.bumpMap, spec.normalMap, spec.roughnessMap, spec.emissiveMap, spec.alphaMap].filter((k): k is string => Boolean(k));
 }
 
 function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plastic", tex?: TextureFor): THREE.Material {
@@ -64,6 +179,7 @@ function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plas
   switch (preset) {
     case "glow":
       m = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+      m.userData.glow = true;
       break;
     case "neon":
       m = new THREE.MeshStandardMaterial({ color: color.clone().multiplyScalar(0.15), emissive: color, emissiveIntensity: 2.4, roughness: 0.4 });
@@ -79,6 +195,7 @@ function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plas
         chrome: { metalness: 1, roughness: 0.07 },
         metal: { metalness: 1, roughness: 0.32 },
         gold: { metalness: 1, roughness: 0.16 },
+        foil: { metalness: 1, roughness: 0.24 },
         glass: { metalness: 0, roughness: 0.04, transmission: 1, thickness: 0.8, ior: 1.5 },
         frosted: { metalness: 0, roughness: 0.42, transmission: 1, thickness: 1.2, ior: 1.45 },
         plastic: { metalness: 0, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2 },
@@ -92,6 +209,10 @@ function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plas
         if (typeof spec[key] === "number") (p as Record<string, number>)[key] = spec[key]!;
       }
       const physical = new THREE.MeshPhysicalMaterial({ color, ...p, flatShading: spec.flat ?? FACETED.has(o.kind) });
+      if (preset === "foil") {
+        physical.normalMap = foilNormalMap();
+        physical.normalScale.set(0.9, 0.9);
+      }
       if (spec.emissive) {
         physical.emissive = color3(kit, spec.emissive);
         physical.emissiveIntensity = spec.emissiveIntensity ?? 1;
@@ -101,6 +222,19 @@ function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plas
   }
   if (spec.wireframe && "wireframe" in m) (m as THREE.MeshBasicMaterial).wireframe = true;
   if (tex) {
+    // a surface that repeats (asphalt, grass, brick) instead of stretching over a big object
+    const rep = spec.repeat;
+    const source = tex;
+    const tiled: TextureFor = (key, isColor) => {
+      const base = source(key, isColor);
+      if (!base || !rep) return base;
+      const c = base.clone();
+      c.wrapS = c.wrapT = THREE.RepeatWrapping;
+      c.repeat.set(rep[0], rep[1] ?? rep[0]);
+      c.needsUpdate = true;
+      return c;
+    };
+    tex = tiled;
     const map = tex(mapKey, true);
     if (map && "map" in m) (m as THREE.MeshStandardMaterial).map = map;
     if (m instanceof THREE.MeshStandardMaterial) {
@@ -113,6 +247,12 @@ function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plas
       if (normal) m.normalMap = normal;
       const rough = tex(spec.roughnessMap, false);
       if (rough) m.roughnessMap = rough;
+      const alpha = tex(spec.alphaMap, false);
+      if (alpha) {
+        m.alphaMap = alpha;
+        m.transparent = true;
+        m.depthWrite = false;
+      }
       const glow = tex(spec.emissiveMap, true);
       if (glow) {
         m.emissiveMap = glow;
@@ -135,6 +275,30 @@ function makeMaterial(o: Object3, kit: BrandKit, fallback: Material3Name = "plas
     m.opacity = opacity;
   }
   return m;
+}
+
+// ── Unlit surfaces in the finished picture ──────────────────────────────────────────────
+//
+// Glow, photos on cards and globe lines are drawn "as is" (toneMapped: false). The GPU finish
+// tone maps the whole picture at the end, which would dim them and take the glow out of
+// glowing things, so there they are lifted: photos back to about their own brightness, glow
+// above white so it stays bright and blooms. The plain render leaves both at 1.
+
+const DISPLAY_BOOST = { value: 1 };
+const GLOW_BOOST = { value: 1 };
+
+function boostUnlit(m: THREE.Material): void {
+  if (!(m instanceof THREE.MeshBasicMaterial) || m.toneMapped !== false || m.userData.boosted) return;
+  m.userData.boosted = true;
+  const boost = m.userData.glow ? GLOW_BOOST : DISPLAY_BOOST;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.unlitBoost = boost;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", "uniform float unlitBoost;\nvoid main() {")
+      .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb *= unlitBoost;");
+  };
+  m.customProgramCacheKey = () => (m.userData.glow ? "unlit-glow" : "unlit-display");
+  m.needsUpdate = true;
 }
 
 // ── Façades ─────────────────────────────────────────────────────────────────────────────
@@ -247,7 +411,7 @@ function drawWindowTiles(style: FacadeStyle, glass: THREE.Color, light: THREE.Co
     const t = new THREE.CanvasTexture(canvas);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = maxAnisotropy();
     return t;
   };
   return { map: tex(map), glow: tex(glow) };
@@ -695,8 +859,33 @@ function skyScene(top: string, bottom: string, panels: { color: [number, number,
   return scene;
 }
 
-function envScene(name: string): THREE.Scene {
+/** The sun's direction from its height above the horizon and its compass bearing (degrees). */
+export function sunDirection(sun: [number, number] | undefined): THREE.Vector3 {
+  const [elevation, azimuth] = sun ?? [35, 210];
+  return new THREE.Vector3().setFromSphericalCoords(1, (90 - elevation) * DEG, azimuth * DEG);
+}
+
+/** A physical daytime sky (Preetham): its colour, haze and the glow round the sun all follow
+ *  where the sun is, so the light, the reflections and the backdrop agree. */
+function skyMesh(sun: [number, number] | undefined, turbidity: number, scale: number): Sky {
+  const sky = new Sky();
+  sky.scale.setScalar(scale);
+  const u = sky.material.uniforms;
+  u.turbidity.value = turbidity;
+  u.rayleigh.value = 1.2 + Math.max(0, 25 - (sun?.[0] ?? 35)) / 12;
+  u.mieCoefficient.value = 0.005;
+  u.mieDirectionalG.value = 0.8;
+  u.sunPosition.value.copy(sunDirection(sun));
+  return sky;
+}
+
+function envScene(name: string, spec?: EnvironmentSpec3): THREE.Scene {
   switch (name) {
+    case "sky": {
+      const scene = new THREE.Scene();
+      scene.add(skyMesh(spec?.sun, spec?.turbidity ?? 3, 40));
+      return scene;
+    }
     case "sunset":
       return skyScene("#1b1f4a", "#ff8a4c", [
         { color: [9, 4.5, 2], pos: [0, 2, -30], size: [10, 6] },
@@ -744,11 +933,39 @@ interface Built {
   camera: THREE.PerspectiveCamera;
   nodes: Node[];
   layer: Layer;
+  /** The video's frame rate (motion blur's shutter is a share of one frame). */
+  fps: number;
+  /** The GPU finish (occlusion, bloom, depth of field, grading…), made on first draw. */
+  post?: PostChain | null;
   dispose: () => void;
+}
+
+/** What the finish does at each quality: occlusion on unless the scene turns it off, and how
+ *  many moments motion blur averages. Playback and thumbnails ("live") skip the slow parts. */
+/** Whether a scene shows something real: a loaded model, a mapped planet, a photo panorama
+ *  or a daylight sky. Those get the camera-like finish unless the scene asks otherwise. */
+export function looksReal(spec: Scene3D): boolean {
+  const env = typeof spec.environment === "object" ? spec.environment : null;
+  if (env?.map || env?.preset === "sky" || spec.environment === "sky") return true;
+  const walk = (list: Object3[] | undefined): boolean =>
+    (list ?? []).some((o) => o.kind === "model" || textureKeys(o).length > 0 || walk(o.children));
+  return walk(spec.objects);
+}
+
+export function finishFor(spec: Scene3D, live: boolean): { post: Post3; frames: number; supersample: number } | null {
+  const quality = spec.quality ?? (looksReal(spec) ? "high" : "standard");
+  if (quality === "standard") return null;
+  const post: Post3 = { ...(spec.post ?? {}) };
+  if (post.ao === undefined) post.ao = 0.45;
+  const blur = Math.max(0, Math.min(1, post.motionBlur ?? 0));
+  const frames = live || blur <= 0 ? 1 : quality === "ultra" ? 12 : 6;
+  return { post, frames, supersample: !live && quality === "ultra" ? 2 : 1 };
 }
 
 export interface ThreePlayer {
   load(scene: Scene, kit: BrandKit, loader?: AssetLoader): Promise<string[]>;
+  /** While playing, frames come fast: no supersampling and no motion-blur samples. */
+  setLive(live: boolean): void;
   draw(layer: Layer, ctx: Ctx, box: { x: number; y: number; w: number; h: number }, localTime: number): void;
   /** Whether WebGL works here (false = 3D layers can't be drawn). */
   available(): boolean;
@@ -788,6 +1005,11 @@ function sharedRenderer(): THREE.WebGLRenderer | null {
   return shared.renderer;
 }
 
+/** The sharpest texture filtering this GPU does at grazing angles (planets, floors, roads). */
+function maxAnisotropy(): number {
+  return Math.min(16, shared.renderer?.capabilities.getMaxAnisotropy() ?? 8) || 8;
+}
+
 function releaseShared(): void {
   shared.users = Math.max(0, shared.users - 1);
   if (shared.users > 0) return;
@@ -797,8 +1019,9 @@ function releaseShared(): void {
   shared.renderer = null;
 }
 
-export function threePlayer(): ThreePlayer {
+export function threePlayer(options: { preview?: boolean } = {}): ThreePlayer {
   let joined = false;
+  let live = false;
   let kit: BrandKit;
   const built = new Map<string, Built>();
   const envs = shared.envs;
@@ -815,16 +1038,17 @@ export function threePlayer(): ThreePlayer {
     return renderer;
   }
 
-  function environment(name: string): THREE.Texture | null {
+  function environment(name: string, spec?: EnvironmentSpec3): THREE.Texture | null {
     const r = gl();
     if (!r) return null;
-    const hit = envs.get(name);
+    const key = name === "sky" ? `sky|${spec?.sun ?? ""}|${spec?.turbidity ?? ""}` : name;
+    const hit = envs.get(key);
     if (hit) return hit;
     const pmrem = new THREE.PMREMGenerator(r);
-    const scene = envScene(name);
+    const scene = envScene(name, spec);
     const tex = pmrem.fromScene(scene, 0.04).texture;
     pmrem.dispose();
-    envs.set(name, tex);
+    envs.set(key, tex);
     return tex;
   }
 
@@ -849,7 +1073,7 @@ export function threePlayer(): ThreePlayer {
     if (hit) return hit;
     try {
       const data = await (await loader.blob(id)).arrayBuffer();
-      const gltf = await new GLTFLoader().parseAsync(data, "");
+      const gltf = await new GLTFLoader().setDRACOLoader(draco()).parseAsync(data, "");
       const out = { scene: gltf.scene, animations: gltf.animations };
       gltfs.set(id, out);
       return out;
@@ -889,21 +1113,65 @@ export function threePlayer(): ThreePlayer {
     const assetId = (key: string | undefined) => (key ? sceneDoc.assets?.[key]?.src.replace("asset://", "") ?? null : null);
 
     // environment and fog
-    const env = typeof spec.environment === "object" ? spec.environment : { preset: spec.environment ?? "studio", intensity: spec.environment ? 0.85 : 0.6 };
-    if (env.preset !== "none") {
-      const tex = environment(env.preset);
+    const env: EnvironmentSpec3 = typeof spec.environment === "object" ? spec.environment : { preset: spec.environment ?? "studio", intensity: spec.environment ? 0.85 : 0.6 };
+    const preset = env.preset ?? (env.map ? "none" : "studio");
+    const turn = (env.rotation ?? 0) * DEG;
+    if (preset !== "none") {
+      const tex = environment(preset, env);
       if (tex) {
         scene.environment = tex;
         scene.environmentIntensity = env.intensity ?? 1;
-        scene.environmentRotation.y = (("rotation" in env ? env.rotation : 0) ?? 0) * DEG;
+        scene.environmentRotation.y = turn;
       }
+    }
+    if (preset === "sky" && env.background) scene.add(skyMesh(env.sun, env.turbidity ?? 3, 450));
+    // a 360° photo (equirectangular) lights and reflects the scene, and is seen behind it
+    const envKey = env.map;
+    if (envKey) {
+      const id = assetId(envKey);
+      let pic = id && loader ? await picture(id, loader) : null;
+      const r = gl();
+      if (pic && (env.tilt || (env.boost ?? 1) !== 1)) pic = tiltedPano(pic, env.tilt ?? 0, env.boost ?? 1);
+      if (pic && r) {
+        const pano = new THREE.CanvasTexture(pic);
+        pano.mapping = THREE.EquirectangularReflectionMapping;
+        pano.colorSpace = THREE.SRGBColorSpace;
+        const pmrem = new THREE.PMREMGenerator(r);
+        const lit = pmrem.fromEquirectangular(pano).texture;
+        pmrem.dispose();
+        textures.push(pano, lit);
+        scene.environment = lit;
+        scene.environmentIntensity = env.intensity ?? 1;
+        scene.environmentRotation.y = turn;
+        if (env.ground) {
+          // the photo's own ground under the scene: the panorama projected onto a dome whose
+          // floor is the ground plane, so things stand on the real ground in the picture
+          const height = env.ground === true ? 15 : env.ground.height ?? 15;
+          const radius = env.ground === true ? 120 : env.ground.radius ?? 120;
+          const dome = new GroundedSkybox(pano, height, radius);
+          dome.position.y = height - 0.01;
+          dome.rotation.y = turn;
+          scene.add(dome);
+        } else if (env.background ?? true) {
+          scene.background = pano;
+          scene.backgroundBlurriness = Math.max(0, Math.min(1, env.blur ?? 0));
+          scene.backgroundIntensity = env.intensity ?? 1;
+          scene.backgroundRotation.y = turn;
+        }
+      } else problems.push(envKey);
     }
     if (spec.fog) scene.fog = new THREE.Fog(color3(kit, spec.fog.color ?? "#000000"), spec.fog.near ?? 8, spec.fog.far ?? 30);
 
     // lights
+    const sunAt = sunDirection(env.sun).multiplyScalar(12);
     const lights: Light3[] = spec.lights?.length
       ? spec.lights
-      : [
+      : preset === "sky"
+        ? [
+            { type: "key", color: "#fff4e5", intensity: 3, position: [sunAt.x, sunAt.y, sunAt.z], shadow: true },
+            { type: "hemisphere", color: "#bcd4ff", ground: "#3a3328", intensity: 0.5 },
+          ]
+        : [
           { type: "key", color: "#ffffff", intensity: 2.4, position: [4, 6, 5], shadow: true },
           { type: "rim", color: "brand.primary", intensity: 2.5, position: [-5, 3, -4] },
           { type: "fill", color: "#a9b8ff", intensity: 0.5, position: [-4, 1, 5] },
@@ -935,7 +1203,8 @@ export function threePlayer(): ThreePlayer {
           dir.position.set(...(l.position ?? (l.type === "rim" ? [-5, 3, -4] : l.type === "fill" ? [-4, 1, 5] : [4, 6, 5])));
           if (l.shadow ?? l.type === "key") {
             dir.castShadow = true;
-            dir.shadow.mapSize.set(2048, 2048);
+            const side = spec.quality === "ultra" ? 4096 : 2048;
+            dir.shadow.mapSize.set(side, side);
             dir.shadow.bias = -0.0004;
             dir.shadow.normalBias = 0.02;
             dir.shadow.radius = 4;
@@ -950,6 +1219,11 @@ export function threePlayer(): ThreePlayer {
       }
       scene.add(light);
     }
+    // where the sun is: the strongest light that comes from a direction
+    const sun = lights
+      .filter((l) => l.type === "key" || l.type === "rim" || l.type === "fill" || l.type === undefined)
+      .sort((a, b) => (b.intensity ?? 2.4) - (a.intensity ?? 2.4))[0];
+    const sunWorld = new THREE.Vector3(...(sun?.position ?? [4, 6, 5])).normalize();
 
     // text outlines first, in one batch
     const texts: { o: Object3; units: string[]; line: string; family: string; weight: number; dir: "rtl" | "ltr" }[] = [];
@@ -1006,7 +1280,7 @@ export function threePlayer(): ThreePlayer {
       if (hit) return hit;
       const t = new THREE.CanvasTexture(pic);
       t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = 8;
+      t.anisotropy = maxAnisotropy();
       t.wrapS = THREE.RepeatWrapping;
       textures.push(t);
       madeTextures.set(id, t);
@@ -1014,6 +1288,100 @@ export function threePlayer(): ThreePlayer {
     };
 
     const castsShadow = (o: Object3) => o.shadow !== false;
+    /** A planet's rings: a flat annulus in its equator, mapped radially with a band profile
+     *  (Saturn's by default: the faint C ring, the bright B ring, the Cassini division, the A
+     *  ring with the Encke gap, the thin F ring). They take the planet's shadow and cast theirs. */
+    const planetRings = (R: number, spec?: { inner?: number; outer?: number; color?: string }) => {
+      const inner = R * (spec?.inner ?? 1.24);
+      const outer = R * (spec?.outer ?? 2.3);
+      const geo = track(new THREE.RingGeometry(inner, outer, 256, 1));
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        uv.setXY(i, (v.length() - inner) / (outer - inner), 0.5);
+      }
+      const N = 1024;
+      const canvas = document.createElement("canvas");
+      canvas.width = N;
+      canvas.height = 4;
+      const g = canvas.getContext("2d")!;
+      const base = color3(kit, spec?.color ?? "#d9c8a4").clone().convertLinearToSRGB();
+      const rnd = seeded(0x5a7e2);
+      const profile = (x: number) => {
+        let a = x < 0.16 ? 0.18 + x * 1.2 : x < 0.5 ? 0.92 : x < 0.555 ? 0.06 : x < 0.86 ? 0.72 : x < 0.95 ? 0.25 : 0.05;
+        if (Math.abs(x - 0.79) < 0.006) a = 0.05;
+        if (Math.abs(x - 0.965) < 0.004) a = 0.6;
+        return a;
+      };
+      for (let i = 0; i < N; i++) {
+        const x = i / N;
+        const fine = 0.85 + rnd() * 0.3;
+        const shade = x < 0.16 ? 0.6 : x < 0.5 ? 1 : 0.85;
+        g.fillStyle = `rgba(${Math.round(base.r * 255 * shade * fine)},${Math.round(base.g * 255 * shade * fine)},${Math.round(base.b * 255 * shade)},${Math.min(1, profile(x) * fine)})`;
+        g.fillRect(i, 0, 1, 4);
+      }
+      const map = new THREE.CanvasTexture(canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      textures.push(map);
+      const m = track(new THREE.MeshStandardMaterial({ map, transparent: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, depthWrite: false }));
+      m.userData.alwaysTransparent = true;
+      const ring = new THREE.Mesh(geo, m);
+      ring.rotation.x = -Math.PI / 2;
+      ring.castShadow = true;
+      ring.receiveShadow = true;
+      return ring;
+    };
+    const unitRadius = (o: Object3) => o.radius ?? (o.size ?? 1) / 2;
+    /** A planet: city lights (emissiveMap) only on its night side, and an atmosphere lit by
+     *  the sun — a thin blue haze over the day side, brightest at the rim, reddening at the
+     *  terminator, gone on the night side. */
+    const planetize = (mesh: THREE.Mesh, o: Object3, R: number) => {
+      const mat = mesh.material as THREE.Material;
+      const sunView = { value: new THREE.Vector3() };
+      mesh.onBeforeRender = (_r, _s, cam) => sunView.value.copy(sunWorld).transformDirection(cam.matrixWorldInverse);
+      if (mat instanceof THREE.MeshStandardMaterial && mat.emissiveMap) {
+        mat.onBeforeCompile = (shader) => {
+          shader.uniforms.sunView = sunView;
+          shader.fragmentShader = shader.fragmentShader
+            .replace("void main() {", "uniform vec3 sunView;\nvoid main() {")
+            .replace(
+              "#include <emissivemap_fragment>",
+              "#include <emissivemap_fragment>\n totalEmissiveRadiance *= 1.0 - smoothstep(-0.15, 0.2, dot(normalize(vNormal), sunView));",
+            );
+        };
+        mat.customProgramCacheKey = () => "planet-night";
+        mat.needsUpdate = true;
+      }
+      if (o.rings) mesh.add(planetRings(R, o.rings === true ? undefined : o.rings));
+      if (!o.atmosphere) return;
+      const tint = color3(kit, o.atmosphere);
+      const shell = (scale: number, side: THREE.Side, power: number, gain: number) => {
+        const m = track(
+          new THREE.ShaderMaterial({
+            side,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            uniforms: { tint: { value: tint }, sunView, power: { value: power }, gain: { value: gain } },
+            vertexShader:
+              "varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
+            fragmentShader:
+              "uniform vec3 tint; uniform vec3 sunView; uniform float power; uniform float gain; varying vec3 vN; varying vec3 vV;" +
+              "void main(){ float rim = pow(1.0 - abs(dot(vN, vV)), power); float sunDot = dot(vN, sunView);" +
+              " float day = smoothstep(-0.3, 0.35, sunDot); float dusk = smoothstep(-0.3, 0.0, sunDot) * (1.0 - smoothstep(0.0, 0.3, sunDot));" +
+              " vec3 c = mix(tint, vec3(1.0, 0.45, 0.2), dusk * 0.6) * rim * day * gain; gl_FragColor = vec4(c, clamp(rim * day * gain, 0.0, 1.0)); }",
+          }),
+        );
+        m.userData.alwaysTransparent = true;
+        const shellMesh = new THREE.Mesh(track(new THREE.SphereGeometry(R * scale, 96, 48)), m);
+        shellMesh.onBeforeRender = mesh.onBeforeRender;
+        return shellMesh;
+      };
+      mesh.add(shell(1.012, THREE.FrontSide, 2.6, 1.1));
+      mesh.add(shell(1.05, THREE.BackSide, 4.5, 2.2));
+    };
 
     const makeNode = async (o: Object3): Promise<Node | null> => {
       const node: Node = { spec: o, obj: new THREE.Group(), parts: [], partBase: [], materials: [], children: [] };
@@ -1179,7 +1547,7 @@ export function threePlayer(): ThreePlayer {
           for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
           const tex = new THREE.CanvasTexture(pic);
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 8;
+          tex.anisotropy = maxAnisotropy();
           textures.push(tex);
           const m = track(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false }));
           m.userData.opacity = 1;
@@ -1200,7 +1568,8 @@ export function threePlayer(): ThreePlayer {
           const k = (o.size ?? 2) / Math.max(dims.x, dims.y, dims.z, 1e-6);
           const center = bb.getCenter(new THREE.Vector3());
           inner.scale.setScalar(k);
-          inner.position.set(-center.x * k, -center.y * k, -center.z * k);
+          // on its base (things that stand on the ground) or about its middle (things in the air)
+          inner.position.set(-center.x * k, o.pivot === "bottom" ? -bb.min.y * k : -center.y * k, -center.z * k);
           inner.traverse((c) => {
             if ((c as THREE.Mesh).isMesh) {
               const mesh = c as THREE.Mesh;
@@ -1208,6 +1577,12 @@ export function threePlayer(): ThreePlayer {
               mesh.receiveShadow = true;
               const own = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
               mesh.material = own.length === 1 ? own[0].clone() : own.map((x) => x.clone());
+              for (const x of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+                for (const key of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap"] as const) {
+                  const t = (x as THREE.MeshStandardMaterial)[key];
+                  if (t) t.anisotropy = maxAnisotropy();
+                }
+              }
               for (const x of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
                 x.userData.opacity = x.opacity;
                 node.materials.push(x);
@@ -1617,6 +1992,7 @@ export function threePlayer(): ThreePlayer {
             }
           }
           const mesh = new THREE.Mesh(g, faces);
+          if (o.kind === "sphere") planetize(mesh, o, unitRadius(o));
           mesh.castShadow = castsShadow(o) && o.material !== "glow";
           mesh.receiveShadow = true;
           if (o.kind === "box" && o.reflect && o.reflect > 0) {
@@ -1649,15 +2025,22 @@ export function threePlayer(): ThreePlayer {
       scene.add(n.obj);
       nodes.push(n);
     }
+    scene.traverse((obj) => {
+      const mat = (obj as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) boostUnlit(m);
+    });
     const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 600);
-    return {
+    const built: Built = {
       hash: "",
       spec,
       scene,
       camera,
       nodes,
       layer,
+      fps: sceneDoc.composition?.fps ?? 30,
       dispose: () => {
+        built.post?.dispose();
+        built.post = undefined;
         for (const g of geometries) g.dispose();
         for (const m of materials) m.dispose();
         for (const t of textures) t.dispose();
@@ -1668,6 +2051,7 @@ export function threePlayer(): ThreePlayer {
         for (const clean of cleanups) clean();
       },
     };
+    return built;
   }
 
   function setOpacity(materials: THREE.Material[], opacity: number) {
@@ -1734,6 +2118,10 @@ export function threePlayer(): ThreePlayer {
   return {
     available: () => Boolean(gl()),
 
+    setLive(on) {
+      live = on;
+    },
+
     async load(sceneDoc, nextKit, loader) {
       kit = nextKit;
       const problems: string[] = [];
@@ -1779,25 +2167,65 @@ export function threePlayer(): ThreePlayer {
       w = Math.max(2, Math.round(w * k));
       h = Math.max(2, Math.round(h * k));
       const t = layer.start + localTime;
-      for (const node of b.nodes) update(node, t, 1);
-      const cam = cameraState(b.spec.camera, t, layer.start, layer.end, kit, b.spec.seed ?? hashString(layer.id));
-      b.camera.position.set(...cam.position);
-      b.camera.fov = cam.fov;
-      b.camera.aspect = box.w / Math.max(1e-6, box.h);
-      b.camera.lookAt(...cam.target);
-      b.camera.updateProjectionMatrix();
-      // titles that would run off a narrow frame shrink to fit it
-      for (const node of b.nodes) {
-        if (!node.width) continue;
-        const d = b.camera.position.distanceTo(node.obj.position);
-        const visible = 2 * d * Math.tan((cam.fov * DEG) / 2) * b.camera.aspect;
-        const k = Math.min(1, (visible * 0.86) / node.width);
-        if (k < 1) node.obj.scale.multiplyScalar(k);
+      /** The scene and camera at moment `at`; returns where the lens focuses. */
+      const pose = (at: number): number => {
+        for (const node of b.nodes) update(node, at, 1);
+        const cam = cameraState(b.spec.camera, at, layer.start, layer.end, kit, b.spec.seed ?? hashString(layer.id));
+        b.camera.position.set(...cam.position);
+        b.camera.fov = cam.fov;
+        b.camera.aspect = box.w / Math.max(1e-6, box.h);
+        b.camera.lookAt(...cam.target);
+        b.camera.updateProjectionMatrix();
+        // titles that would run off a narrow frame shrink to fit it
+        for (const node of b.nodes) {
+          if (!node.width) continue;
+          const d = b.camera.position.distanceTo(node.obj.position);
+          const visible = 2 * d * Math.tan((cam.fov * DEG) / 2) * b.camera.aspect;
+          const k = Math.min(1, (visible * 0.86) / node.width);
+          if (k < 1) node.obj.scale.multiplyScalar(k);
+        }
+        const focus = b.spec.post?.dof?.focus;
+        if (typeof focus === "number") return focus;
+        const target = typeof focus === "string" ? b.nodes.find((n) => n.spec.id === focus)?.obj : null;
+        if (target) return b.camera.position.distanceTo(target.getWorldPosition(new THREE.Vector3()));
+        return b.camera.position.distanceTo(new THREE.Vector3(...cam.target));
+      };
+      const finish = finishFor(b.spec, live || Boolean(options.preview));
+      if (finish && finish.supersample > 1) {
+        const k2 = Math.min(finish.supersample, MAX_SIDE / Math.max(w, h));
+        w = Math.round(w * k2);
+        h = Math.round(h * k2);
       }
       const canvas = r.domElement as unknown as HTMLCanvasElement | OffscreenCanvas;
       if (canvas.width !== w || canvas.height !== h) r.setSize(w, h, false);
+      r.toneMapping = TONE[b.spec.tone ?? "aces"] ?? THREE.ACESFilmicToneMapping;
       r.toneMappingExposure = b.spec.exposure ?? 0.9;
-      r.render(b.scene, b.camera);
+      let finished = false;
+      if (finish && b.post !== null) {
+        try {
+          if (!b.post) b.post = new PostChain(r, b.scene, b.camera, finish.post);
+          DISPLAY_BOOST.value = 1.6;
+          GLOW_BOOST.value = 3;
+          // the shutter is centred on the frame: half before, half after
+          const shutter = Math.max(0, Math.min(1, finish.post.motionBlur ?? 0)) / Math.max(1, b.fps);
+          const n = finish.frames;
+          b.post.draw(w, h, n, (i) => ({ focus: pose(n > 1 ? t + shutter * (i / (n - 1) - 0.5) : t) }));
+          // the scene ends at the frame's own moment (what later checks read)
+          if (n > 1) pose(t);
+          finished = true;
+        } catch {
+          // no float buffers or a lost context: the plain render below, from now on
+          b.post?.dispose();
+          b.post = null;
+        }
+      }
+      DISPLAY_BOOST.value = 1;
+      GLOW_BOOST.value = 1;
+      if (!finished) {
+        pose(t);
+        r.toneMapping = TONE[b.spec.tone ?? "aces"] ?? THREE.ACESFilmicToneMapping;
+        r.render(b.scene, b.camera);
+      }
 
       const post = b.spec.post ?? {};
       ctx.save();
@@ -1805,8 +2233,10 @@ export function threePlayer(): ThreePlayer {
         ctx.fillStyle = canvasPaint(ctx, kit, b.spec.background, box);
         ctx.fillRect(box.x, box.y, box.w, box.h);
       }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(canvas as CanvasImageSource, box.x, box.y, box.w, box.h);
-      const bloom = Math.min(3, Math.max(0, post.bloom ?? 0));
+      const bloom = finished ? 0 : Math.min(3, Math.max(0, post.bloom ?? 0));
       if (bloom > 0.01) {
         // the bright parts, blurred twice and added on top
         const short = Math.min(box.w, box.h);

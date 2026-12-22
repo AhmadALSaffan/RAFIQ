@@ -24,6 +24,11 @@ export function notify(options: ToastOptions): string {
   return id;
 }
 
+/** Says that something didn't go through, with the reason the agent gave. */
+export function notifyFailed(title: string, e: unknown): void {
+  notify({ type: "error", title, description: e instanceof Error && e.message !== title ? e.message : undefined });
+}
+
 export function updateToast(id: string, patch: Partial<Omit<ToastOptions, "id">>) {
   whenReady(() => api?.update(id, patch));
 }

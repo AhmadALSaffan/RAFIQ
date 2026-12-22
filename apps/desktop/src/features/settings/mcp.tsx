@@ -4,19 +4,22 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { connectMcpServer, deleteMcpServer, getSettings, listMcpServers, logoutMcpServer, mcpRequirements, saveMcpServer, testMcpServer } from "../../lib/api";
 import { MCP_CATEGORY_LABEL, MCP_PRESETS, presetById, REQUIREMENT_LABEL, REQUIREMENT_URL, type McpPreset } from "../../lib/mcpCatalog";
 import type { McpRequirements, McpServer, McpServerInput, PermissionMode } from "../../lib/types";
 import { openExternal } from "../../lib/links";
-import { easeOutExpo, listContainer, listItem, snappy } from "../../lib/motion";
-import { Button, EmptyState, Reveal } from "../../components/ui";
-import { AlertIcon, ExternalIcon, PlusIcon, SpinnerIcon, TrashIcon, XIcon } from "../../components/Icons";
+import { Button, EmptyState, Reveal, LoadFailed } from "../../components/ui";
+import { AlertIcon, ChevronDownIcon, ExternalIcon, PlusIcon, SearchIcon, SpinnerIcon, XIcon } from "../../components/Icons";
+import { PageDialog } from "../../components/PageDialog";
+import { Segments } from "../../components/Segments";
+import { SureButton } from "../../components/SureButton";
 import { McpLogo } from "../../components/McpLogo";
 import { FolderPicker } from "../../components/FolderPicker";
-import { Card, Hint, Section, Switch } from "./controls";
+import { Hint, Section, Switch } from "./controls";
 import { McpToolPermissions } from "./mcpPermissions";
 import { t } from "../../i18n";
+import { notifyFailed } from "../../lib/toast";
 
 // ── Custom-server draft ─────────────────────────────────────────────────────────────────
 
@@ -97,27 +100,20 @@ function paramOf(preset: McpPreset, server: McpServer): string {
 
 // ── Catalogue ───────────────────────────────────────────────────────────────────────────
 
-function PresetPicker({ requirements, installed, onPick, onClose }: { requirements: McpRequirements | null; installed: Set<string>; onPick: (preset: McpPreset | null) => void; onClose: () => void }) {
+function PresetPicker({ requirements, installed, onPick }: { requirements: McpRequirements | null; installed: Set<string>; onPick: (preset: McpPreset | null) => void }) {
   const [query, setQuery] = useState("");
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (p: McpPreset) => words.every((w) => `${p.id} ${p.name} ${p.blurb} ${MCP_CATEGORY_LABEL[p.category]}`.toLowerCase().includes(w));
   const groups = (Object.keys(MCP_CATEGORY_LABEL) as McpPreset["category"][]).map((c) => ({ c, items: MCP_PRESETS.filter((p) => p.category === c && matches(p)) })).filter((g) => g.items.length);
   const missing = requirements ? (Object.keys(REQUIREMENT_LABEL) as (keyof McpRequirements)[]).filter((k) => k !== "python" && k !== "node" && !requirements[k]) : [];
   return (
-    <Card>
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium">{t("اختار خادم")}</p>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            {t("بتشبّكه بضغطة: يا بتسجّل دخول بالمتصفح، يا بتلصق توكن، يا ولا شي. الأمر والرابط رفيق بيهتم فيهم.")}
-          </p>
-        </div>
-        <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
-          <XIcon className="h-4 w-4" />
-        </button>
-      </div>
+    <>
+      <label className="add-find">
+        <SearchIcon className="h-4 w-4 shrink-0" />
+        <input value={query} onChange={(e) => setQuery(e.currentTarget.value)} placeholder={t("دوّر على خادم… (Figma، قاعدة بيانات، مهام)")} aria-label={t("اختار خادم")} autoFocus />
+      </label>
       {missing.length > 0 && (
-        <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
+        <p className="set-note mb-2 flex flex-wrap items-center gap-x-2">
           <AlertIcon className="h-3.5 w-3.5 shrink-0" />
           {t("مش منزّل على جهازك:")}
           {missing.map((k) => (
@@ -126,88 +122,51 @@ function PresetPicker({ requirements, installed, onPick, onClose }: { requiremen
               <ExternalIcon className="h-3 w-3" />
             </a>
           ))}
-          {t("— الخوادم اللي بتحتاجه معلّمة تحت.")}
         </p>
       )}
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.currentTarget.value)}
-        placeholder={t("دوّر على خادم… (Figma، قاعدة بيانات، مهام)")}
-        className="input mb-3 w-full text-sm"
-        autoFocus
-      />
-      <div className="flex flex-col gap-4">
-        {groups.length === 0 && (
-          <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            {t("ما في خادم جاهز بهالاسم — فيك تضيفه بإيدك من «مخصص» تحت.")}
+      {groups.length === 0 && <p className="set-note mb-3">{t("ما في خادم جاهز بهالاسم — فيك تضيفه بإيدك من «مخصص» تحت.")}</p>}
+      {groups.map(({ c, items }) => (
+        <div key={c} className="mb-4">
+          <p className="mb-1.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
+            {MCP_CATEGORY_LABEL[c]}
           </p>
-        )}
-        {groups.map(({ c, items }) => (
-          <div key={c}>
-            <p className="mb-1.5 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-              ( {MCP_CATEGORY_LABEL[c]} )
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((p) => {
-                const lacks = p.needs && requirements ? !requirements[p.needs] : false;
-                const have = installed.has(p.id);
-                return (
-                  <motion.button
-                    key={p.id}
-                    type="button"
-                    whileHover={{ y: -1 }}
-                    onClick={() => onPick(p)}
-                    className="flex items-start gap-3 rounded-2xl px-3 py-3 text-start transition-colors hover:bg-[var(--color-border)]"
-                    style={{ background: "var(--color-surface-2)", opacity: have ? 0.6 : 1 }}
-                  >
-                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--color-surface)" }}>
-                      <McpLogo preset={p.id} className="h-4.5 w-4.5" />
+          <div className="provs" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(212px, 1fr))" }}>
+            {items.map((p) => {
+              const lacks = p.needs && requirements ? !requirements[p.needs] : false;
+              const have = installed.has(p.id);
+              return (
+                <button key={p.id} type="button" className="prov prov-tall" onClick={() => onPick(p)} title={p.blurb}>
+                  <McpLogo preset={p.id} className="h-[18px] w-[18px] shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{p.name}</span>
+                    <span className="block truncate text-xs" style={{ color: have ? "var(--color-success)" : lacks ? "var(--color-danger)" : "var(--color-ink-muted)" }}>
+                      {have
+                        ? t("مضاف")
+                        : lacks && p.needs
+                          ? t("بدو {0}", { 0: REQUIREMENT_LABEL[p.needs] })
+                          : p.auth === "oauth"
+                            ? t("تسجيل دخول")
+                            : p.auth === "token"
+                              ? t("توكن")
+                              : t("بدون مفتاح")}
                     </span>
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2">
-                        <span className="text-sm font-medium">{p.name}</span>
-                        <span className="rounded-full px-1.5 py-0.5 text-[10px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
-                          {p.auth === "oauth" ? t("تسجيل دخول") : p.auth === "token" ? t("توكن") : t("بدون مفتاح")}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block text-xs leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-                        {p.blurb}
-                      </span>
-                      {have && (
-                        <span className="mt-0.5 block text-[11px]" style={{ color: "var(--color-success)" }}>
-                          {t("مضاف")}
-                        </span>
-                      )}
-                      {lacks && p.needs && (
-                        <span className="mt-0.5 flex items-center gap-1 text-[11px]" style={{ color: "var(--color-danger)" }}>
-                          <AlertIcon className="h-3 w-3" />
-                          {t("بدو {0}", { 0: REQUIREMENT_LABEL[p.needs] })}
-                        </span>
-                      )}
-                    </span>
-                  </motion.button>
-                );
-              })}
-            </div>
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        ))}
-        <motion.button
-          type="button"
-          whileHover={{ y: -1 }}
-          onClick={() => onPick(null)}
-          className="flex items-center gap-2 rounded-2xl border border-dashed px-3 py-3 text-start text-sm"
-          style={{ borderColor: "var(--color-border)" }}
-        >
-          <PlusIcon className="h-4 w-4" />
-          <span>
-            <span className="block font-medium">{t("مخصص")}</span>
-            <span className="block text-xs" style={{ color: "var(--color-ink-muted)" }}>
-              {t("أي خادم تاني — اكتب الأمر أو الرابط بإيدك.")}
-            </span>
+        </div>
+      ))}
+      <button type="button" className="prov prov-tall w-full" onClick={() => onPick(null)}>
+        <PlusIcon className="h-[18px] w-[18px] shrink-0" />
+        <span>
+          <span className="block font-medium">{t("مخصص")}</span>
+          <span className="block text-xs" style={{ color: "var(--color-ink-muted)" }}>
+            {t("أي خادم تاني — اكتب الأمر أو الرابط بإيدك.")}
           </span>
-        </motion.button>
-      </div>
-    </Card>
+        </span>
+      </button>
+    </>
   );
 }
 
@@ -295,27 +254,14 @@ function PresetConnect({
   const busy = stage === "saving" || stage === "browser" || stage === "testing";
 
   return (
-    <Card>
-      <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--color-surface-2)" }}>
-          <McpLogo preset={preset.id} className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-sm font-medium">
-            {preset.name}
-            <a href={preset.docs} target="_blank" rel="noreferrer" className="flex items-center gap-0.5 text-[11px] font-normal underline-offset-2 hover:underline" style={{ color: "var(--color-ink-muted)" }}>
-              {t("التوثيق")}
-              <ExternalIcon className="h-3 w-3" />
-            </a>
-          </p>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            {preset.blurb}
-          </p>
-        </div>
-        <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
-          <XIcon className="h-4 w-4" />
-        </button>
-      </div>
+    <>
+      <p className="set-note">
+        {preset.blurb}{" "}
+        <a href={preset.docs} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline">
+          {t("التوثيق")}
+          <ExternalIcon className="h-3 w-3" />
+        </a>
+      </p>
 
       {stage === "form" || stage === "failed" || stage === "saving" ? (
         <div className="mt-3 flex flex-col gap-3">
@@ -407,7 +353,7 @@ function PresetConnect({
           <Button onClick={onDone}>{t("تمام")}</Button>
         </motion.div>
       )}
-    </Card>
+    </>
   );
 }
 
@@ -417,6 +363,7 @@ export function McpSettings() {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [picking, setPicking] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<{ preset: McpPreset; existing?: McpServer } | null>(null);
   const [requirements, setRequirements] = useState<McpRequirements | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -424,10 +371,11 @@ export function McpSettings() {
   // The global "MCP tools" permission — what a server's unset permissions fall back to.
   const [globalMode, setGlobalMode] = useState<PermissionMode>("ask");
 
-  const load = () =>
-    listMcpServers()
-      .then(setServers)
-      .catch(() => setServers([]));
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const load = () => {
+    setLoadError(null);
+    return listMcpServers().then(setServers).catch(setLoadError);
+  };
   useEffect(() => {
     void load();
     mcpRequirements()
@@ -482,7 +430,10 @@ export function McpSettings() {
   async function remove(id: string) {
     setServers((list) => list.filter((s) => s.id !== id));
     setConnecting((open) => (open?.existing?.id === id ? null : open));
-    await deleteMcpServer(id).catch(() => load());
+    await deleteMcpServer(id).catch((e) => {
+      notifyFailed(t("ما قدرت أحذف"), e);
+      void load();
+    });
   }
 
   async function logout(server: McpServer) {
@@ -491,162 +442,131 @@ export function McpSettings() {
   }
 
   const installed = new Set(servers.map((s) => s.preset).filter((p): p is string => Boolean(p)));
-  const editing = draft !== null || picking || connecting !== null;
+  const closeConnect = () => {
+    setConnecting(null);
+    void load();
+  };
 
   return (
     <Section
       title={t("خوادم MCP")}
       action={
-        !editing && (
-          <Button onClick={() => setPicking(true)}>
-            <PlusIcon className="h-3.5 w-3.5" />
-            {t("أضف خادم")}
-          </Button>
-        )
+        <button type="button" className="tap tap-text tap-field" onClick={() => setPicking(true)}>
+          <PlusIcon className="h-4 w-4" />
+          {t("أضف خادم")}
+        </button>
       }
     >
       <Hint>
         {t("اربط خدماتك (GitHub، Notion، Linear، قواعد بيانات…) وأدواتها بتصير متاحة للوكيل بالمحادثات والمهام، وكل استدعاء بيمرّ من صلاحية «أدوات MCP». التوكنات وتسجيلات الدخول بتنحفظ بـ Windows Credential Manager.")}
       </Hint>
 
-      <Reveal open={picking}>
-        {picking && (
-          <PresetPicker
-            requirements={requirements}
-            installed={installed}
-            onClose={() => setPicking(false)}
-            onPick={(preset) => {
-              setPicking(false);
-              if (preset) setConnecting({ preset, existing: servers.find((s) => s.preset === preset.id) });
-              else setDraft({ ...EMPTY });
-            }}
-          />
-        )}
-      </Reveal>
+      <PageDialog open={picking} onClose={() => setPicking(false)} title={t("اختار خادم")}>
+        <PresetPicker
+          requirements={requirements}
+          installed={installed}
+          onPick={(preset) => {
+            setPicking(false);
+            if (preset) setConnecting({ preset, existing: servers.find((s) => s.preset === preset.id) });
+            else setDraft({ ...EMPTY });
+          }}
+        />
+      </PageDialog>
 
-      <Reveal open={connecting !== null}>
-        {connecting && (
-          <PresetConnect
-            key={connecting.preset.id + (connecting.existing?.id ?? "")}
-            preset={connecting.preset}
-            existing={connecting.existing}
-            onClose={() => {
-              setConnecting(null);
-              void load();
-            }}
-            onDone={() => {
-              setConnecting(null);
-              void load();
-            }}
-          />
-        )}
-      </Reveal>
+      <PageDialog open={connecting !== null} onClose={closeConnect} title={connecting?.preset.name ?? ""} width={520}>
+        {connecting && <PresetConnect key={connecting.preset.id + (connecting.existing?.id ?? "")} preset={connecting.preset} existing={connecting.existing} onClose={closeConnect} onDone={closeConnect} />}
+      </PageDialog>
 
-      <Reveal open={draft !== null}>
+      <PageDialog open={draft !== null} onClose={() => setDraft(null)} title={draft?.id ? draft.name || t("مخصص") : t("مخصص")} width={620}>
         {draft && (
-          <Card>
-            <div className="flex flex-col gap-2.5">
-              <div className="flex gap-2">
-                <input
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })}
-                  placeholder={t("اسم الخادم (مثلاً: github)")}
-                  className="input min-w-0 flex-1"
-                  dir="auto"
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <input
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })}
+                placeholder={t("اسم الخادم (مثلاً: github)")}
+                aria-label={t("اسم الخادم (مثلاً: github)")}
+                className="input min-w-0 flex-1"
+                dir="auto"
+              />
+              <div className="w-44">
+                <Segments
+                  label={t("نوع الخادم")}
+                  value={draft.transport}
+                  options={[
+                    { id: "stdio", label: t("أمر محلي") },
+                    { id: "http", label: "HTTP" },
+                  ]}
+                  onChange={(transport) => setDraft({ ...draft, transport })}
                 />
-                <div className="flex rounded-full p-0.5" style={{ background: "var(--color-surface-2)" }}>
-                  {(["stdio", "http"] as const).map((kind) => (
-                    <button
-                      key={kind}
-                      onClick={() => setDraft({ ...draft, transport: kind })}
-                      className="relative rounded-full px-3 py-1 text-xs"
-                      style={{ color: draft.transport === kind ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
-                    >
-                      {draft.transport === kind && <motion.span layoutId="mcp-transport" className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
-                      <span className="relative">{kind === "stdio" ? t("أمر محلي") : "HTTP"}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {draft.transport === "stdio" ? (
-                <>
-                  <div className="flex gap-2" dir="ltr">
-                    <input value={draft.command} onChange={(e) => setDraft({ ...draft, command: e.currentTarget.value })} placeholder="npx" className="input w-32 font-mono text-xs" />
-                    <input
-                      value={draft.args}
-                      onChange={(e) => setDraft({ ...draft, args: e.currentTarget.value })}
-                      placeholder="-y @modelcontextprotocol/server-filesystem C:\Projects"
-                      className="input min-w-0 flex-1 font-mono text-xs"
-                    />
-                  </div>
-                  <Hint>{t("الأمر والمعاملات متل ما بتكتبهم بالطرفية. المسافات جوّا معامل حطها بين \" \".")}</Hint>
-                </>
-              ) : (
-                <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.currentTarget.value })} placeholder="https://example.com/mcp" className="input w-full font-mono text-xs" dir="ltr" />
-              )}
-
-              <div>
-                <p className="text-xs font-medium">{draft.transport === "stdio" ? t("متغيّرات البيئة (سرّية)") : t("ترويسات HTTP (سرّية)")}</p>
-                <AnimatePresence initial={false}>
-                  {draft.secrets.map((row, i) => (
-                    <motion.div
-                      key={i}
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2, ease: easeOutExpo }}
-                      className="mt-1.5 flex gap-2 overflow-hidden"
-                      dir="ltr"
-                    >
-                      <input
-                        value={row.key}
-                        onChange={(e) => setDraft({ ...draft, secrets: draft.secrets.map((s, j) => (j === i ? { ...s, key: e.currentTarget.value } : s)) })}
-                        placeholder={draft.transport === "stdio" ? "GITHUB_TOKEN" : "Authorization"}
-                        className="input w-44 font-mono text-xs"
-                      />
-                      <input
-                        type="password"
-                        value={row.value}
-                        onChange={(e) => setDraft({ ...draft, secrets: draft.secrets.map((s, j) => (j === i ? { ...s, value: e.currentTarget.value } : s)) })}
-                        placeholder={row.saved ? t("محفوظ — اتركه فاضي ليضل") : t("القيمة")}
-                        className="input min-w-0 flex-1 font-mono text-xs"
-                      />
-                      <button
-                        onClick={() => setDraft({ ...draft, secrets: draft.secrets.filter((_, j) => j !== i) })}
-                        aria-label={t("احذف")}
-                        className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]"
-                        style={{ color: "var(--color-ink-muted)" }}
-                      >
-                        <TrashIcon className="h-3.5 w-3.5" />
-                      </button>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-                <button onClick={() => setDraft({ ...draft, secrets: [...draft.secrets, { key: "", value: "", saved: false }] })} className="mt-1.5 text-xs underline underline-offset-2" style={{ color: "var(--color-ink)" }}>
-                  {t("+ أضف قيمة")}
-                </button>
-              </div>
-
-              {errors.form && (
-                <p className="flex items-center gap-1.5 text-xs" style={{ color: "var(--color-danger)" }}>
-                  <AlertIcon className="h-3.5 w-3.5 shrink-0" />
-                  {errors.form}
-                </p>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setDraft(null)}>
-                  {t("إلغاء")}
-                </Button>
-                <Button onClick={save} disabled={busy === "form" || !draft.name.trim() || (draft.transport === "stdio" ? !draft.command.trim() : !draft.url.trim())}>
-                  {busy === "form" ? t("عم يحفظ…") : t("احفظ واختبر")}
-                </Button>
               </div>
             </div>
-          </Card>
-        )}
-      </Reveal>
+            {draft.transport === "stdio" ? (
+              <div>
+                <div className="flex gap-2" dir="ltr">
+                  <input value={draft.command} onChange={(e) => setDraft({ ...draft, command: e.currentTarget.value })} placeholder="npx" className="input w-32 font-mono text-xs" />
+                  <input
+                    value={draft.args}
+                    onChange={(e) => setDraft({ ...draft, args: e.currentTarget.value })}
+                    placeholder="-y @modelcontextprotocol/server-filesystem C:\Projects"
+                    className="input min-w-0 flex-1 font-mono text-xs"
+                  />
+                </div>
+                <Hint>{t("الأمر والمعاملات متل ما بتكتبهم بالطرفية. المسافات جوّا معامل حطها بين \" \".")}</Hint>
+              </div>
+            ) : (
+              <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.currentTarget.value })} placeholder="https://example.com/mcp" className="input w-full font-mono text-xs" dir="ltr" />
+            )}
 
-      {servers.length === 0 && !editing && (
+            <div>
+              <div className="flex items-center justify-between">
+                <p className="set-note">{draft.transport === "stdio" ? t("متغيّرات البيئة (سرّية)") : t("ترويسات HTTP (سرّية)")}</p>
+                <button type="button" className="tap tap-text" onClick={() => setDraft({ ...draft, secrets: [...draft.secrets, { key: "", value: "", saved: false }] })}>
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  {t("أضف قيمة")}
+                </button>
+              </div>
+              {draft.secrets.map((row, i) => (
+                <div key={i} className="mt-1.5 flex items-center gap-2" dir="ltr">
+                  <input
+                    value={row.key}
+                    onChange={(e) => setDraft({ ...draft, secrets: draft.secrets.map((s, j) => (j === i ? { ...s, key: e.currentTarget.value } : s)) })}
+                    placeholder={draft.transport === "stdio" ? "GITHUB_TOKEN" : "Authorization"}
+                    className="input w-44 font-mono text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={row.value}
+                    onChange={(e) => setDraft({ ...draft, secrets: draft.secrets.map((s, j) => (j === i ? { ...s, value: e.currentTarget.value } : s)) })}
+                    placeholder={row.saved ? t("محفوظ — اتركه فاضي ليضل") : t("القيمة")}
+                    className="input min-w-0 flex-1 font-mono text-xs"
+                  />
+                  <button type="button" className="tap" onClick={() => setDraft({ ...draft, secrets: draft.secrets.filter((_, j) => j !== i) })} aria-label={t("احذف")} title={t("احذف")}>
+                    <XIcon className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {errors.form && (
+              <p className="set-bad" role="alert">
+                {errors.form}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDraft(null)}>
+                {t("إلغاء")}
+              </Button>
+              <Button onClick={save} disabled={busy === "form" || !draft.name.trim() || (draft.transport === "stdio" ? !draft.command.trim() : !draft.url.trim())}>
+                {busy === "form" ? t("عم يحفظ…") : t("احفظ واختبر")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </PageDialog>
+
+      {loadError && <LoadFailed className="mb-3" text={t("ما قدرت أحمّل خوادم MCP.")} error={loadError} onRetry={() => void load()} />}
+      {servers.length === 0 && !loadError && (
         <EmptyState
           compact
           scene="connect"
@@ -655,106 +575,97 @@ export function McpSettings() {
         />
       )}
 
-      <motion.div variants={listContainer} initial="hidden" animate="show" className="flex flex-col gap-2">
-        {servers.map((server) => {
-          const preset = presetById(server.preset);
-          const error = errors[server.id] || server.status.error;
-          const needsLogin = server.auth === "oauth" && !server.authorized;
-          return (
-            <motion.div key={server.id} variants={listItem}>
-              <Card>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--color-surface-2)" }}>
-                      <McpLogo preset={server.preset} className="h-4.5 w-4.5" />
+      {servers.length > 0 && (
+        <ul className="set-agents">
+          {servers.map((server, i) => {
+            const preset = presetById(server.preset);
+            const needsLogin = server.auth === "oauth" && !server.authorized;
+            const error = errors[server.id] || server.status.error;
+            const isOpen = open === server.id;
+            const n = server.status.tools.length;
+            return (
+              <li key={server.id} className="agent" data-open={isOpen} style={{ ["--i" as string]: Math.min(i, 10) }}>
+                <div className="flex items-center">
+                  <button type="button" className="agent-line min-w-0 flex-1" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : server.id)}>
+                    <span className="agent-logo">
+                      <McpLogo preset={server.preset} className="h-[18px] w-[18px]" />
                     </span>
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-2 text-sm font-medium">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ background: server.status.connected ? "var(--color-success)" : error || needsLogin ? "var(--color-danger)" : "var(--color-border)" }}
-                        />
-                        <span dir="auto">{server.name}</span>
-                        {!preset && (
-                          <span className="rounded px-1.5 py-0.5 font-mono text-[10px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
-                            {server.transport}
-                          </span>
-                        )}
-                      </p>
-                      {preset ? (
-                        <p className="mt-0.5 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-                          {preset.blurb}
-                        </p>
-                      ) : (
-                        <p className="mt-0.5 truncate font-mono text-[11px]" dir="ltr" style={{ color: "var(--color-ink-muted)" }}>
-                          {server.transport === "stdio" ? `${server.command ?? ""} ${joinArgs(server.args)}` : server.url}
-                        </p>
-                      )}
-                      <p className="mt-1 text-xs" style={{ color: error || needsLogin ? "var(--color-danger)" : "var(--color-ink-muted)" }}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold leading-snug">
+                        <bdi>{server.name}</bdi>
+                      </span>
+                      <span className="block truncate text-[12.5px]" style={{ color: server.status.connected && !needsLogin ? "var(--color-success)" : "var(--color-ink-muted)" }}>
                         {busy === server.id
                           ? t("عم يتصل…")
                           : needsLogin
-                            ? t("لازم تسجّل دخول — اضغط «شبّك».")
+                            ? t("بده تسجيل دخول")
                             : error
-                              ? error
+                              ? t("ما اتصل")
                               : server.status.connected
-                                ? server.status.tools.length >= 2 && server.status.tools.length <= 10
-                                  ? t("متصل · {0} أدوات", { 0: server.status.tools.length })
-                                  : t("متصل · {0} أداة", { 0: server.status.tools.length })
-                                : t("ما اتصل لسا — بيتصل أول ما الوكيل يحتاجه.")}
+                                ? n >= 2 && n <= 10
+                                  ? t("متصل · {0} أدوات", { 0: n })
+                                  : t("متصل · {0} أداة", { 0: n })
+                                : t("بيتصل أول ما رفيق يحتاجه")}
+                      </span>
+                    </span>
+                    {busy === server.id && <SpinnerIcon className="h-4 w-4 shrink-0" />}
+                    <ChevronDownIcon className="agent-chev" />
+                  </button>
+                  <span className="px-3">
+                    <Switch checked={server.enabled} onChange={(on) => void toggle(server, on)} label={t("مفعّل")} />
+                  </span>
+                </div>
+                {(needsLogin || error) && busy !== server.id && (
+                  <div className="agent-warn" role="status">
+                    <span className="min-w-40 flex-1" dir="auto">
+                      {needsLogin ? t("سجّل دخول مرة وحدة ليقدر رفيق يستعمله.") : error}
+                    </span>
+                    <button type="button" className="tap tap-m tap-text tap-field" onClick={() => (needsLogin && preset ? setConnecting({ preset, existing: server }) : void test(server.id))}>
+                      {needsLogin ? t("سجّل دخول") : t("جرّب كمان مرة")}
+                    </button>
+                  </div>
+                )}
+                <Reveal open={isOpen}>
+                  <div className="agent-set">
+                    {!preset && (
+                      <p className="truncate pb-1 font-mono text-xs" style={{ color: "var(--color-ink-muted)" }}>
+                        <bdi dir="ltr">{server.transport === "stdio" ? `${server.command ?? ""} ${joinArgs(server.args)}` : server.url}</bdi>
                       </p>
-                      {server.status.connected && server.status.tools.length > 0 && (
-                        <p className="mt-1 flex flex-wrap gap-1">
-                          {server.status.tools.slice(0, 12).map((tool) => (
-                            <span key={tool} className="rounded-full border px-2 py-0.5 font-mono text-[10px]" style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }} dir="ltr">
-                              {tool}
-                            </span>
-                          ))}
-                          {server.status.tools.length > 12 && <span className="text-[10px]" style={{ color: "var(--color-ink-muted)" }}>+{server.status.tools.length - 12}</span>}
-                        </p>
+                    )}
+                    <McpToolPermissions server={server} globalMode={globalMode} onSaved={(updated) => setServers((list) => list.map((s) => (s.id === updated.id ? updated : s)))} />
+                    <div className="agent-row">
+                      {!needsLogin && (
+                        <button type="button" className="tap tap-text" onClick={() => void test(server.id)} disabled={busy === server.id}>
+                          {t("اختبر")}
+                        </button>
                       )}
+                      {!preset ? (
+                        <button type="button" className="tap tap-text" onClick={() => setDraft(toDraft(server))}>
+                          {t("عدّل")}
+                        </button>
+                      ) : (
+                        (preset.auth !== "none" || preset.param) &&
+                        !needsLogin && (
+                          <button type="button" className="tap tap-text" onClick={() => setConnecting({ preset, existing: server })}>
+                            {preset.auth === "oauth" ? t("أعد الربط") : preset.auth === "token" ? t("غيّر التوكن") : t("عدّل")}
+                          </button>
+                        )
+                      )}
+                      {server.auth === "oauth" && server.authorized && (
+                        <button type="button" className="tap tap-text" onClick={() => void logout(server)}>
+                          {t("فكّ الربط")}
+                        </button>
+                      )}
+                      <span className="flex-1" />
+                      <SureButton className="tap" label={t("احذف")} onSure={() => void remove(server.id)} />
                     </div>
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                    {preset ? (
-                      <>
-                        {needsLogin || preset.auth !== "none" || preset.param ? (
-                          <Button variant={needsLogin ? "primary" : "ghost"} onClick={() => setConnecting({ preset, existing: server })}>
-                            {needsLogin ? t("شبّك") : preset.auth === "oauth" ? t("أعد الربط") : preset.auth === "token" ? t("غيّر التوكن") : t("عدّل")}
-                          </Button>
-                        ) : null}
-                        {server.auth === "oauth" && server.authorized && (
-                          <Button variant="ghost" onClick={() => void logout(server)}>
-                            {t("فكّ الربط")}
-                          </Button>
-                        )}
-                      </>
-                    ) : (
-                      <Button variant="ghost" onClick={() => setDraft(toDraft(server))}>
-                        {t("عدّل")}
-                      </Button>
-                    )}
-                    {!needsLogin && (
-                      <Button variant="ghost" onClick={() => void test(server.id)} disabled={busy === server.id}>
-                        {t("اختبر")}
-                      </Button>
-                    )}
-                    <button onClick={() => void remove(server.id)} aria-label={t("احذف")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
-                      <TrashIcon className="h-3.5 w-3.5" />
-                    </button>
-                    <Switch checked={server.enabled} onChange={(on) => void toggle(server, on)} label={t("مفعّل")} />
-                  </div>
-                </div>
-                <McpToolPermissions
-                  server={server}
-                  globalMode={globalMode}
-                  onSaved={(updated) => setServers((list) => list.map((s) => (s.id === updated.id ? updated : s)))}
-                />
-              </Card>
-            </motion.div>
-          );
-        })}
-      </motion.div>
+                </Reveal>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </Section>
   );
 }

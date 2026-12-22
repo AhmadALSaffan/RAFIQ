@@ -10,11 +10,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { applyTaskChanges, commitTaskChanges, describeTaskChanges, getTaskChanges, revertTaskChanges } from "../../lib/api";
 import type { ChangesState, CommitDescription, TaskChanges, TaskStatus } from "../../lib/types";
 import { easeOutExpo } from "../../lib/motion";
-import { Button } from "../../components/ui";
-import { AlertIcon, CopyIcon, GitIcon, SpinnerIcon } from "../../components/Icons";
+import { AlertIcon, ChevronDownIcon, CopyIcon, GitIcon, SpinnerIcon } from "../../components/Icons";
 import { CommitSummary } from "../../components/agent/CommitSummary";
 import { fieldDir } from "../../lib/bidi";
 import { t } from "../../i18n";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 const STATE: Record<ChangesState, { label: string; color: string }> = {
   running: { label: t("المهمة لسا شغّالة"), color: "var(--color-ink)" },
@@ -44,7 +44,7 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
   const load = useCallback(() => {
     getTaskChanges(taskId)
       .then(setChanges)
-      .catch(() => setChanges(null));
+      .catch(() => undefined); // what was read before stays; the next step of the task asks again
   }, [taskId]);
 
   // Re-read whenever the task moves: a finishing task settles its changes.
@@ -104,17 +104,14 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: easeOutExpo }}
-      className="mb-6 overflow-hidden rounded-2xl"
-      style={{ background: "var(--color-surface)" }}
+      className="page-panel mb-4 overflow-hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <button onClick={() => setOpen((v) => !v)} className="flex min-w-0 items-center gap-2 text-start" aria-expanded={open}>
-          <motion.span animate={{ rotate: open ? 90 : 0 }} transition={{ duration: 0.2 }} className="inline-block text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            ▸
-          </motion.span>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+        <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 items-center gap-2 text-start" aria-expanded={open}>
+          <ChevronDownIcon className="h-4 w-4 transition-transform duration-300" style={{ color: "var(--color-ink-muted)", rotate: open ? "180deg" : undefined }} />
           <span className="text-sm font-medium">{t("التغييرات")}</span>
           {changes.mode === "worktree" && (
-            <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
+            <span className="rounded-[8px] px-2 py-0.5 text-[11px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
               {t("نسخة معزولة")}
             </span>
           )}
@@ -125,22 +122,22 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
           )}
           {state && (
             <span className="flex items-center gap-1.5 text-xs" style={{ color: state.color }}>
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: state.color }} />
+              <span className="h-2 w-2 rounded-[2.5px]" style={{ background: state.color }} />
               {state.label}
             </span>
           )}
         </button>
         <div className="flex items-center gap-1.5">
           {changes.state === "applied" && !commit.done && (
-            <Button variant="ghost" disabled={busy} onClick={() => void act(() => revertTaskChanges(taskId))}>
+            <button type="button" className="tap tap-m tap-text" disabled={busy} onClick={() => void act(() => revertTaskChanges(taskId))}>
               {t("رجّع التغييرات")}
-            </Button>
+            </button>
           )}
           {changes.state === "applied" && changes.files.length > 0 && !commit.done && (
-            <Button disabled={busy} onClick={() => setCommit((c) => ({ ...c, open: !c.open }))} title={t("commit على فرعك الحالي بملفات هالمهمة بس")}>
+            <button type="button" className="tap tap-m tap-text tap-go" disabled={busy} onClick={() => setCommit((c) => ({ ...c, open: !c.open }))} title={t("commit على فرعك الحالي بملفات هالمهمة بس")}>
               <GitIcon className="h-3.5 w-3.5" />
               {t("اعمل commit")}
-            </Button>
+            </button>
           )}
           {commit.done && (
             <span className="flex items-center gap-1.5 font-mono text-xs" style={{ color: "var(--color-success)" }} dir="ltr">
@@ -149,18 +146,18 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
             </span>
           )}
           {(changes.state === "pending" || changes.state === "reverted") && (
-            <Button disabled={busy} onClick={() => void act(() => applyTaskChanges(taskId))}>
+            <button type="button" className="tap tap-m tap-text tap-go" disabled={busy} onClick={() => void act(() => applyTaskChanges(taskId))}>
               {t("طبّق على مجلدي")}
-            </Button>
+            </button>
           )}
           {changes.state === "conflict" && (
             <>
-              <Button variant="ghost" disabled={busy} onClick={() => void act(() => applyTaskChanges(taskId))}>
+              <button type="button" className="tap tap-m tap-text" disabled={busy} onClick={() => void act(() => applyTaskChanges(taskId))}>
                 {t("جرّب مرة تانية")}
-              </Button>
-              <Button disabled={busy} onClick={() => void act(() => applyTaskChanges(taskId, true))} title={t("بيدمج التغييرات وبيحط علامات تعارض بالأماكن اللي ما قدر يدمجها، لتحلّها بإيدك.")}>
+              </button>
+              <button type="button" className="tap tap-m tap-text tap-go" disabled={busy} onClick={() => void act(() => applyTaskChanges(taskId, true))} title={t("بيدمج التغييرات وبيحط علامات تعارض بالأماكن اللي ما قدر يدمجها، لتحلّها بإيدك.")}>
                 {t("ادمج مع علامات تعارض")}
-              </Button>
+              </button>
             </>
           )}
         </div>
@@ -179,12 +176,12 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
             <div className="flex flex-col gap-2 p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium">{t("رسالة الـ commit")}</p>
-                <Button variant="ghost" className="px-2 py-1 text-xs" disabled={commit.busy !== null} onClick={() => void suggest()}>
+                <button type="button" className="tap tap-m tap-text" disabled={commit.busy !== null} onClick={() => void suggest()}>
                   {commit.busy === "describe" ? <SpinnerIcon className="h-3.5 w-3.5" /> : null}
                   {t("خلّي النموذج يقترح رسالة ووصف PR")}
-                </Button>
+                </button>
               </div>
-              <textarea
+              <AutoTextarea
                 value={commit.message}
                 onChange={(e) => setCommit((c) => ({ ...c, message: e.target.value }))}
                 rows={3}
@@ -198,10 +195,10 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
                     <p className="text-xs font-medium" dir="auto">
                       {commit.pr.pr_title}
                     </p>
-                    <Button variant="ghost" className="px-2 py-1 text-xs" onClick={copyPr}>
+                    <button type="button" className="tap tap-m tap-text" onClick={copyPr}>
                       <CopyIcon className="h-3.5 w-3.5" />
                       {commit.copied ? t("انتسخ") : t("انسخ وصف PR")}
-                    </Button>
+                    </button>
                   </div>
                   <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-[11px] leading-5" style={{ color: "var(--color-ink-muted)" }} dir="auto">
                     {commit.pr.pr_body}
@@ -209,13 +206,13 @@ export function ChangesPanel({ taskId, status }: { taskId: string; status: TaskS
                 </div>
               )}
               <div className="flex gap-2">
-                <Button disabled={commit.busy !== null || !commit.message.trim()} onClick={() => void doCommit()}>
+                <button type="button" className="tap tap-m tap-text tap-go" disabled={commit.busy !== null || !commit.message.trim()} onClick={() => void doCommit()}>
                   {commit.busy === "commit" ? <SpinnerIcon className="h-3.5 w-3.5" /> : <GitIcon className="h-3.5 w-3.5" />}
                   {t("Commit {0} ملف", { 0: changes.files.length })}
-                </Button>
-                <Button variant="ghost" onClick={() => setCommit((c) => ({ ...c, open: false }))}>
+                </button>
+                <button type="button" className="tap tap-m tap-text" onClick={() => setCommit((c) => ({ ...c, open: false }))}>
                   {t("إلغاء")}
-                </Button>
+                </button>
               </div>
             </div>
           </motion.div>

@@ -113,3 +113,27 @@ async def test_skills_are_listed_and_readable(client):
     body = (await client.get("/skills/impeccable", headers=AUTH)).json()
     assert body["file"] == "SKILL.md"
     assert (await client.get("/skills/does-not-exist", headers=AUTH)).status_code == 404
+
+
+async def test_the_designs_list_stays_light_and_a_card_asks_for_its_page(client):
+    from rafiq_agent.storage.db import SessionLocal
+    from rafiq_agent.storage.models import Design
+
+    chat = (await client.post("/chats", json={"model_id": await make_model(client)}, headers=AUTH)).json()["id"]
+
+    async with SessionLocal() as session:
+        full = Design(title="فيه صفحة", chat_id=chat, preview_html="<html>x</html>")
+        empty = Design(title="فاضي", chat_id=chat)
+        session.add_all([full, empty])
+        await session.commit()
+        ids = (full.id, empty.id)
+
+    rows = {d["id"]: d for d in (await client.get("/designs", headers=AUTH)).json()}
+    assert rows[ids[0]]["has_preview"] is True
+    assert rows[ids[1]]["has_preview"] is False
+    assert "preview_html" not in rows[ids[0]]
+
+    assert (await client.get(f"/designs/{ids[0]}/preview", headers=AUTH)).json() == {"html": "<html>x</html>"}
+    assert (await client.get(f"/designs/{ids[1]}/preview", headers=AUTH)).json() == {"html": None}
+    assert (await client.get("/designs/nope/preview", headers=AUTH)).status_code == 404
+    assert (await client.get(f"/designs/{ids[0]}/preview")).status_code == 401

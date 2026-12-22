@@ -8,16 +8,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { motion } from "motion/react";
-import { IconMessageCircle, IconNotebook } from "@tabler/icons-react";
-import { moveNote, newNote, newNotesFolder, noteMention, notesTree, pinNote, trashNote, type NoteEntry, type NoteFile, type NotesTree } from "../../lib/api";
+import { IconMessageCircle } from "@tabler/icons-react";
+import { moveNote, newNote, newNotesFolder, noteMention, pinNote, trashNote, type NoteEntry, type NoteFile } from "../../lib/api";
 import { NotesSidebar } from "./NotesSidebar";
 import { baseName, HeaderButton, isDesktop, NoteWorkspace } from "./NoteWorkspace";
+import { PageDialog } from "../../components/PageDialog";
 import { Button, EmptyState } from "../../components/ui";
 import { wordsDir } from "../../lib/noteBidi";
 import { queueChatMessage } from "../../lib/handoff";
 import { revealPath } from "../../lib/folders";
-import { notify } from "../../lib/toast";
+import { useCell } from "../../lib/cached";
+import { notesCell } from "../../lib/lists";
+import { notify, notifyFailed } from "../../lib/toast";
 import { direction, t } from "../../i18n";
 
 function folderOf(path: string): string {
@@ -29,18 +31,14 @@ export default function NotesPage() {
   const navigate = useNavigate();
   const path = params.get("path");
 
-  const [tree, setTree] = useState<NotesTree | null>(null);
+  const { data: tree, error: treeError, refresh } = useCell(notesCell);
   const [prompt, setPrompt] = useState<{ title: string; value: string; onDone: (value: string) => void } | null>(null);
   // A note just made opens with the cursor in it.
   const fresh = useRef<string | null>(null);
 
-  const loadTree = useCallback(() => {
-    notesTree()
-      .then(setTree)
-      .catch(() => setTree((prev) => prev));
-  }, []);
+  const loadTree = useCallback(() => void refresh(), [refresh]);
 
-  useEffect(loadTree, [loadTree]);
+  // Notes are files: another program may have changed them while the window was away.
   useEffect(() => {
     window.addEventListener("focus", loadTree);
     return () => window.removeEventListener("focus", loadTree);
@@ -112,8 +110,8 @@ export default function NotesPage() {
     },
     pin: (p: string, pinned: boolean) => {
       pinNote(p, pinned)
-        .then((out) => setTree((prev) => (prev ? { ...prev, pinned: out.pinned } : prev)))
-        .catch(() => undefined);
+        .then((out) => tree && notesCell.set((prev) => ({ ...(prev ?? tree), pinned: out.pinned })))
+        .catch((e) => notifyFailed(pinned ? t("ما قدرت أثبّتها") : t("ما قدرت أشيل التثبيت"), e));
     },
     move: (from: string, folder: string) => {
       const name = from.split("/").pop() ?? from;
@@ -146,10 +144,11 @@ export default function NotesPage() {
   };
 
   return (
-    <div className="flex h-full min-h-0">
-      <NotesSidebar tree={tree} current={path} actions={actions} />
+    <div className="work-page">
+      <div className="notes" data-picked={Boolean(path)}>
+      <NotesSidebar tree={tree ?? null} error={treeError} onRetry={loadTree} current={path} actions={actions} />
 
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="work-detail">
         {path ? (
           <NoteWorkspace
             key={path}
@@ -168,7 +167,7 @@ export default function NotesPage() {
           <div className="grid flex-1 place-items-center p-8">
             <div className="w-full max-w-md">
               <EmptyState
-                icon={<IconNotebook />}
+                scene="welcome"
                 title={t("اكتب أفكارك، بالعربي والإنجليزي سوا")}
                 text={t("كل ملاحظة ملف Markdown بمجلدك. كل سطر بياخد اتجاهه من كلامه، والكلمات الإنجليزية جوّا الجملة العربية بتضل بمحلها.")}
                 action={
@@ -184,6 +183,7 @@ export default function NotesPage() {
           </div>
         )}
       </section>
+      </div>
 
       {prompt && <NamePrompt {...prompt} onClose={() => setPrompt(null)} />}
     </div>
@@ -203,28 +203,14 @@ function NamePrompt({ title, value, onDone, onClose }: { title: string; value: s
     onClose();
   };
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-6">
-      <button type="button" tabIndex={-1} aria-label={t("إلغاء")} className="absolute inset-0 cursor-default" style={{ background: "color-mix(in oklch, black 40%, transparent)" }} onClick={onClose} />
-      <motion.form
-        initial={{ opacity: 0, scale: 0.97 }}
-        animate={{ opacity: 1, scale: 1 }}
+    <PageDialog open onClose={onClose} title={title} width={420}>
+      <form
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
-        className="relative w-full max-w-sm rounded-2xl border p-5 shadow-xl"
-        style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
       >
-        <p className="mb-3 text-sm font-semibold">{title}</p>
-        <input
-          ref={input}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === "Escape" && onClose()}
-          dir={text ? (wordsDir(text) ?? direction()) : direction()}
-          className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-          style={{ borderColor: "var(--color-border)", background: "var(--color-bg, var(--color-surface-2))" }}
-        />
+        <input ref={input} value={text} onChange={(e) => setText(e.target.value)} aria-label={title} dir={text ? (wordsDir(text) ?? direction()) : direction()} className="input w-full" />
         <div className="mt-4 flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             {t("إلغاء")}
@@ -233,7 +219,7 @@ function NamePrompt({ title, value, onDone, onClose }: { title: string; value: s
             {t("تمام")}
           </Button>
         </div>
-      </motion.form>
-    </div>
+      </form>
+    </PageDialog>
   );
 }

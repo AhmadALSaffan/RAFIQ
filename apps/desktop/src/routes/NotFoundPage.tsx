@@ -5,25 +5,22 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { NotFound } from "../components/easy/not-found";
-import { Button } from "../components/ui";
-import { ArrowDownIcon, HomeIcon, RefreshIcon } from "../components/Icons";
+import { PageTop } from "../components/PageTop";
 import { t } from "../i18n";
 
 export function NotFoundPage() {
   const navigate = useNavigate();
   return (
-    <div className="grid min-h-[calc(100vh-44px)] place-items-center px-6">
-      <NotFound code="404" badge="404 // NOT FOUND" title={t("هالصفحة مش موجودة.")} description={t("يمكن الرابط قديم، أو الشي اللي كان فيها انحذف.")}>
-        <Button variant="accent" onClick={() => navigate("/")}>
-          <HomeIcon className="h-4 w-4" />
+    <div className="home home-slim">
+      <PageTop title={t("هالصفحة مش موجودة.")} line={t("يمكن انحذفت، أو الرابط قديم")} person="search" />
+      <div className="page-panel flex flex-wrap items-center gap-2 p-4">
+        <button type="button" className="tap tap-text tap-go" onClick={() => navigate("/")}>
           {t("ارجع للرئيسية")}
-        </Button>
-        <Button variant="soft" onClick={() => navigate(-1)}>
-          <ArrowDownIcon className="h-4 w-4 rotate-90 rtl:-rotate-90" />
+        </button>
+        <button type="button" className="tap tap-text" onClick={() => navigate(-1)}>
           {t("الصفحة اللي قبل")}
-        </Button>
-      </NotFound>
+        </button>
+      </div>
     </div>
   );
 }
@@ -31,31 +28,41 @@ export function NotFoundPage() {
 /** What a page that threw shows instead of a blank window. */
 function Broken({ error, onRetry }: { error: Error; onRetry: () => void }) {
   return (
-    <div className="grid min-h-[calc(100vh-44px)] place-items-center px-6">
-      <NotFound code=":(" badge="ERROR // PAGE" title={t("صار خطأ بهالصفحة.")} description={error.message || t("خطأ غير معروف.")}>
-        <Button variant="accent" onClick={onRetry}>
-          <RefreshIcon className="h-4 w-4" />
-          {t("جرّب مرة تانية")}
-        </Button>
-        <Button
-          variant="soft"
-          onClick={() => {
-            window.location.hash = "#/";
-            onRetry();
-          }}
-        >
-          <HomeIcon className="h-4 w-4" />
-          {t("ارجع للرئيسية")}
-        </Button>
-      </NotFound>
+    <div className="home home-slim">
+      <PageTop title={t("هالصفحة تعطّلت.")} line={t("باقي رفيق شغّال")} person="thinking" />
+      <div className="page-panel p-4">
+        <p className="break-words px-1 pb-3 font-mono text-[13px]" style={{ color: "var(--color-ink-muted)" }} dir="auto">
+          {error.message || t("خطأ غير معروف.")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="tap tap-text tap-go" onClick={onRetry}>
+            {t("جرّب مرة تانية")}
+          </button>
+          <button
+            type="button"
+            className="tap tap-text"
+            onClick={() => {
+              window.location.hash = "#/";
+              onRetry();
+            }}
+          >
+            {t("ارجع للرئيسية")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
-/** Catches a page that throws while rendering, so the rest of the app keeps working. Give
- * it a key that changes with the route, and moving to another page clears the error. */
-export class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+/** Catches a page that throws while rendering, so the rest of the app keeps working.
+ * `resetOn` changes with the route: moving to another page clears the error. (It isn't a key:
+ * that would build the page again on every move, even when nothing is wrong.) */
+export class PageErrorBoundary extends Component<{ children: ReactNode; resetOn: string }, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
+
+  componentDidUpdate(before: { resetOn: string }) {
+    if (this.state.error && before.resetOn !== this.props.resetOn) this.setState({ error: null });
+  }
 
   static getDerivedStateFromError(error: Error) {
     return { error };

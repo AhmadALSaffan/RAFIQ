@@ -1,13 +1,12 @@
 /**
- * Everything one issue knows, and everything you can do to it, in one panel.
- *
- * Two ideas drive the layout: the facts are scannable (a labelled grid, not a paragraph),
- * and every action reports itself (a progress bar while it runs, a result you can see).
+ * Everything one issue knows, and everything you can do to it. What it's about comes first,
+ * then what people said; the rest (its facts, code, files and history) opens under them.
  * The status control is the real one — it lists the states the tracker actually allows.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
+import { ActionMenu } from "../../components/PlusMenu";
 import {
   commentOnIssue,
   completeIssue,
@@ -22,108 +21,117 @@ import type { IntegrationAccount, IssueComment, StatusOption, TaskMode, TrackerI
 import { queueChatMessage } from "../../lib/handoff";
 import { useNavigate } from "react-router-dom";
 import { IssueHistory, IssueWork } from "./IssueWork";
-import { easeOutExpo, listContainer, listItem, snappy } from "../../lib/motion";
+import { listContainer, listItem } from "../../lib/motion";
+import { openExternal } from "../../lib/links";
+import { notify } from "../../lib/toast";
 import { timeAgo } from "../../lib/time";
 import { fieldDir } from "../../lib/bidi";
 import { BrandMark } from "../../components/BrandMark";
 import { Markdown } from "../../components/Markdown";
 import {
-  AlertIcon,
   ChatIcon,
+  ChevronDownIcon,
   ClockIcon,
   CopyIcon,
-  LinkIcon,
+  DotsIcon,
+  ExternalIcon,
   PencilIcon,
+  PlayIcon,
   SpinnerIcon,
-  TasksIcon,
+  SubtaskIcon,
   TrashIcon,
   WandIcon,
-  XIcon,
 } from "../../components/Icons";
-import { Button, DrawnCheck } from "../../components/ui";
+import { Button, DrawnCheck, Reveal } from "../../components/ui";
 import { ActionProgress, CompletionSweep } from "../../components/Feedback";
-import { CATEGORY_COLOR, CATEGORY_LABEL, dateLabel, isOverdue, StatusChip } from "./pieces";
+import { dueLabel, isOverdue } from "./arrange";
+import { CATEGORY_COLOR, dateLabel } from "./pieces";
 
 import { t } from "../../i18n";
 import { Skeleton } from "../../components/easy/skeleton";
+import { AutoTextarea } from "../../components/AutoTextarea";
 type Busy = "comment" | "status" | "complete" | "task" | null;
-type Tab = "details" | "comments" | "work" | "history";
+
+/** The last ones opened, so going back to one shows it whole at once. */
+const seen = new Map<string, TrackerIssueDetail>();
+function remember(id: string, detail: TrackerIssueDetail) {
+  seen.delete(id);
+  seen.set(id, detail);
+  if (seen.size > 30) seen.delete(seen.keys().next().value as string);
+}
 
 export function IssuePanel({
   summary,
   account,
   onClose,
   onChanged,
+  onDone,
   onDiscuss,
   onRunTask,
   onAddSubtask,
 }: {
   summary: TrackerIssue;
   account?: IntegrationAccount;
+  /** Back to the list, where the two don't fit side by side. */
   onClose: () => void;
   onChanged: (issue: TrackerIssue) => void;
+  /** It was finished from here. */
+  onDone: () => void;
   onDiscuss: (issue: TrackerIssue) => void;
   onRunTask: (issue: TrackerIssue, mode: TaskMode) => Promise<void>;
-  onAddSubtask?: (issue: TrackerIssue) => void;
+  onAddSubtask: (issue: TrackerIssue) => void;
 }) {
   const navigate = useNavigate();
-  const writable = !!account && !account.settings.read_only;
-  const canEdit = writable && account.capabilities.includes("update");
-  const canEditComments = writable && account.capabilities.includes("comment_edit");
+  const id = `${summary.integration_id}::${summary.key}`;
+  const readOnly = account?.settings.read_only ?? false;
+  const can = (what: "update" | "comment_edit" | "create") => !!account && !readOnly && account.capabilities.includes(what);
   const [editing, setEditing] = useState<"title" | "description" | null>(null);
   const [draft, setDraft] = useState("");
-  const [detail, setDetail] = useState<TrackerIssueDetail | null>(null);
+  const [detail, setDetail] = useState<TrackerIssueDetail | null>(() => seen.get(id) ?? null);
   const [statuses, setStatuses] = useState<StatusOption[]>([]);
-  const [tab, setTab] = useState<Tab>("details");
+  const [more, setMore] = useState<"facts" | "work" | "history" | null>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState<Busy>(null);
   const [done, setDone] = useState(false); // drives the one-shot completion animation
-  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
+  const writing = useRef<HTMLTextAreaElement>(null);
   const issue = detail ?? summary;
-  const key = `${summary.integration_id}::${summary.key}`;
 
   const reload = useCallback(async () => {
     const fresh = await getIssue(summary.integration_id, summary.key);
+    remember(id, fresh);
     setDetail(fresh);
     onChanged(fresh);
     return fresh;
-  }, [summary.integration_id, summary.key, onChanged]);
+  }, [id, summary.integration_id, summary.key, onChanged]);
 
   useEffect(() => {
     let alive = true;
-    setDetail(null);
-    setStatuses([]);
-    setTab("details");
-    setNote(null);
-    setError(null);
-    setDone(false);
-
-    getIssue(summary.integration_id, summary.key)
-      .then((d) => alive && setDetail(d))
-      .catch((err) => alive && setError(err instanceof Error ? err.message : t("ما قدرت أجيب التفاصيل")));
-    // The status list is a second call: it's useful, but the panel shouldn't wait for it.
-    listIssueStatuses(summary.integration_id, summary.key)
-      .then((list) => alive && setStatuses(list))
-      .catch(() => undefined);
-
+    // Going down the list with the keyboard passes over many: only the one stopped at is asked for.
+    const timer = setTimeout(() => {
+      getIssue(summary.integration_id, summary.key)
+        .then((d) => {
+          remember(id, d);
+          if (alive) setDetail(d);
+        })
+        .catch((err) => alive && setError(err instanceof Error ? err.message : t("ما قدرت أجيب التفاصيل")));
+      // The status list is a second call: it's useful, but the panel shouldn't wait for it.
+      listIssueStatuses(summary.integration_id, summary.key)
+        .then((list) => alive && setStatuses(list))
+        .catch(() => undefined);
+    }, 140);
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
-  }, [summary.integration_id, summary.key]);
-
-  function flash(text: string) {
-    setNote(text);
-    setTimeout(() => setNote((n) => (n === text ? null : n)), 5000);
-  }
+  }, [id, summary.integration_id, summary.key]);
 
   async function run(kind: Exclude<Busy, null>, work: () => Promise<string | void>) {
     setBusy(kind);
     setError(null);
     try {
       const message = await work();
-      if (message) flash(message);
+      if (message) notify({ type: "success", title: message });
     } catch (err) {
       setError(err instanceof Error ? err.message : t("ما قدرت أكمّل العملية"));
     } finally {
@@ -138,16 +146,18 @@ export function IssuePanel({
       await commentOnIssue(issue.integration_id, issue.key, body);
       setComment("");
       await reload();
-      setTab("comments");
-      return t("انكتب التعليق");
     });
 
+  const finished = () => {
+    setDone(true);
+    onDone();
+  };
   const changeStatus = (option: StatusOption) =>
     run("status", async () => {
       const result = await setIssueStatus(issue.integration_id, issue.key, option.id, comment.trim() || undefined);
       setComment("");
       await reload();
-      if (option.category === "done") setDone(true);
+      if (option.category === "done") finished();
       return t("صارت «{0}»", { 0: result.status });
     });
 
@@ -156,384 +166,274 @@ export function IssuePanel({
       const result = await completeIssue(issue.integration_id, issue.key, comment.trim() || undefined);
       setComment("");
       await reload();
-      setDone(true);
+      finished();
       return t("صارت «{0}»", { 0: result.status });
     });
 
   function startEdit(field: "title" | "description") {
-    setDraft(field === "title" ? issue.title : issue.description ?? "");
+    setDraft(field === "title" ? issue.title : (issue.description ?? ""));
     setEditing(field);
   }
 
-  const saveField = (field: "title" | "description") =>
-    run("status", async () => {
-      const value = field === "title" ? draft.trim() : draft;
-      setEditing(null);
-      if ((field === "title" && (!value || value === issue.title)) || (field === "description" && value === (issue.description ?? ""))) return;
+  const saveField = (field: "title" | "description") => {
+    const value = field === "title" ? draft.trim() : draft;
+    setEditing(null);
+    if ((field === "title" && (!value || value === issue.title)) || (field === "description" && value === (issue.description ?? ""))) return;
+    void run("status", async () => {
       await updateIssue(issue.integration_id, issue.key, { [field]: value });
       await reload();
       return t("انحفظ");
     });
+  };
 
+  const start = (mode: TaskMode) => void run("task", () => onRunTask(issue, mode));
   const isDone = issue.status_category === "done";
-  const comments = detail?.comments ?? [];
+  const due = dueLabel(issue.due_date);
+  const linked = (detail?.dev.length ?? 0) + (detail?.tasks.length ?? 0) + (detail?.attachments.length ?? 0) + (detail?.subtasks.length ?? 0) + (detail?.links.length ?? 0);
 
   return (
-    <motion.aside
-      key={key}
-      initial={{ x: -32, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      exit={{ x: -32, opacity: 0, transition: { duration: 0.16 } }}
-      transition={{ duration: 0.26, ease: easeOutExpo }}
-      className="relative m-2 flex w-[440px] shrink-0 flex-col overflow-hidden rounded-2xl"
-      style={{ background: "var(--color-surface)" }}
-    >
+    <>
       <ActionProgress active={busy !== null} />
       <CompletionSweep show={done} onDone={() => setDone(false)} />
-
-      <header className="flex items-center gap-2 border-b px-5 py-3" style={{ borderColor: "var(--color-border)" }}>
-        <BrandMark provider={issue.provider} className="h-4 w-4 shrink-0" />
-        <button
-          onClick={() => void navigator.clipboard.writeText(issue.key).then(() => flash(t("انتسخ المفتاح")))}
-          title={t("انسخ المفتاح")}
-          className="group flex min-w-0 items-center gap-1 font-mono text-xs"
-          dir="ltr"
-          style={{ color: "var(--color-ink-muted)" }}
-        >
-          <span className="truncate">{issue.key}</span>
-          <CopyIcon className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
+      <div className="work-read">
+        <button type="button" className="tap tap-text work-back" onClick={onClose}>
+          <ChevronDownIcon className="h-3.5 w-3.5 ltr:rotate-90 rtl:-rotate-90" />
+          {t("ارجع")}
         </button>
-        <StatusChip issue={issue} />
-        <span className="flex-1" />
-        <button
-          onClick={onClose}
-          aria-label={t("إغلاق")}
-          className="rounded-full p-1 transition-colors hover:bg-[var(--color-surface-2)]"
-          style={{ color: "var(--color-ink-muted)" }}
-        >
-          <XIcon className="h-4 w-4" />
-        </button>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="px-5 pt-4">
-          {editing === "title" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveField("title");
+        {editing === "title" ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveField("title");
+            }}
+          >
+            <input
+              className="input w-full text-[19px] font-semibold"
+              dir="auto"
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                setEditing(null);
               }}
-            >
-              <input className="input w-full text-base font-semibold" dir="auto" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(null)} onBlur={() => void saveField("title")} />
-            </form>
+              onBlur={() => editing && saveField("title")}
+            />
+          </form>
+        ) : (
+          <h2 className="group text-[21px] font-bold leading-normal" style={{ textWrap: "balance" }}>
+            <bdi>{issue.title}</bdi>
+            {can("update") && <EditButton label={t("عدّل العنوان")} onClick={() => startEdit("title")} />}
+          </h2>
+        )}
+
+        <div className="work-meta">
+          {statuses.length > 0 && !readOnly ? (
+            <ActionMenu
+              title={t("غيّر الحالة")}
+              label={t("الحالة: {0}", { 0: issue.status })}
+              className="tap tap-m tap-text tap-field"
+              disabled={busy !== null}
+              trigger={
+                <>
+                  {busy === "status" && <SpinnerIcon className="h-3.5 w-3.5" />}
+                  <bdi className="truncate">{issue.status}</bdi>
+                  <ChevronDownIcon className="h-3.5 w-3.5 shrink-0" />
+                </>
+              }
+              items={statuses.map((option) => ({
+                id: option.id,
+                label: option.name,
+                on: option.name === issue.status,
+                icon: <i className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: CATEGORY_COLOR[option.category ?? "todo"] }} />,
+                run: () => void changeStatus(option),
+              }))}
+            />
           ) : (
-            <h2 className="group flex items-start gap-1.5 text-base font-semibold leading-relaxed" dir="auto" style={{ textWrap: "balance" }}>
-              <span className="min-w-0 flex-1">{issue.title}</span>
-              {canEdit && (
-                <button onClick={() => startEdit("title")} aria-label={t("عدّل العنوان")} className="mt-1 shrink-0 rounded-full p-1 opacity-0 transition-opacity hover:bg-[var(--color-surface-2)] focus:opacity-100 group-hover:opacity-100">
-                  <PencilIcon className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </h2>
+            <span className="work-state">
+              <bdi>{issue.status}</bdi>
+            </span>
           )}
+          {due && (
+            <span style={{ color: isOverdue(issue) ? "var(--color-danger)" : undefined }} title={dateLabel(issue.due_date) ?? undefined}>
+              <ClockIcon />
+              {due}
+            </span>
+          )}
+          <button type="button" title={t("انسخ المفتاح")} onClick={() => void navigator.clipboard.writeText(issue.key).then(() => notify({ type: "success", title: t("انتسخ المفتاح") }))}>
+            <BrandMark provider={issue.provider} className="h-3.5 w-3.5" />
+            <bdi className="font-mono text-[12.5px]">{issue.key}</bdi>
+          </button>
+          {issue.project && <bdi>{issue.project}</bdi>}
+          {issue.labels.map((label) => (
+            <bdi key={label} className="work-label">
+              {label}
+            </bdi>
+          ))}
+        </div>
 
-          {issue.labels.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {issue.labels.map((label) => (
-                <span
-                  key={label}
-                  className="rounded-full px-2 py-0.5 text-[11px]"
-                  style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}
-                >
-                  {label}
-                </span>
-              ))}
+        {editing === "description" ? (
+          <div className="flex flex-col gap-2">
+            <AutoTextarea className="input min-h-48 text-sm" dir="auto" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <div className="flex gap-1.5">
+              <button type="button" className="tap tap-text tap-go" disabled={busy !== null} onClick={() => saveField("description")}>
+                {t("احفظ")}
+              </button>
+              <button type="button" className="tap tap-text" onClick={() => setEditing(null)}>
+                {t("إلغاء")}
+              </button>
             </div>
-          )}
+          </div>
+        ) : issue.description ? (
+          <div className="group relative max-w-[70ch]">
+            <Markdown text={issue.description} />
+            {can("update") && (
+              <span className="absolute end-0 top-0">
+                <EditButton label={t("عدّل الوصف")} onClick={() => startEdit("description")} />
+              </span>
+            )}
+          </div>
+        ) : detail || error ? (
+          <p className="group text-[13.5px]" style={{ color: "var(--color-ink-muted)" }}>
+            {t("ما في وصف لهالمهمة.")}
+            {can("update") && <EditButton label={t("عدّل الوصف")} onClick={() => startEdit("description")} />}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2.5" aria-hidden>
+            <Skeleton className="h-4 w-3/4 rounded" />
+            <Skeleton className="h-4 w-full rounded" />
+            <Skeleton className="h-4 w-2/3 rounded" />
+          </div>
+        )}
 
-          <StatusControl
-            issue={issue}
-            options={statuses}
-            busy={busy === "status"}
-            onPick={changeStatus}
-          />
-
-          <Facts issue={issue} />
-        </div>
-
-        <div className="sticky top-0 z-10 mt-5 flex gap-1 border-b px-5 pt-1 backdrop-blur" style={{ borderColor: "var(--color-border)", background: "color-mix(in oklch, var(--color-surface) 88%, transparent)" }}>
-          <TabButton active={tab === "details"} onClick={() => setTab("details")}>
-            {t("التفاصيل")}
-          </TabButton>
-          <TabButton active={tab === "comments"} onClick={() => setTab("comments")} count={comments.length}>
-            {t("التعليقات")}
-          </TabButton>
-          <TabButton active={tab === "work"} onClick={() => setTab("work")} count={(detail?.dev.length ?? 0) + (detail?.tasks.length ?? 0)}>
-            {t("الشغل")}
-          </TabButton>
-          <TabButton active={tab === "history"} onClick={() => setTab("history")}>
-            {t("السجل")}
-          </TabButton>
-        </div>
-
-        <div className="px-5 py-4">
-          {tab === "details" ? (
-            detail === null && !error ? (
-              <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-3/4 rounded" />
-                <Skeleton className="h-4 w-full rounded" />
-                <Skeleton className="h-4 w-2/3 rounded" />
-              </div>
-            ) : editing === "description" ? (
-              <div className="flex flex-col gap-2">
-                <textarea className="input min-h-48 text-sm" dir="auto" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} />
-                <div className="flex gap-1.5">
-                  <Button className="px-3 py-1.5 text-xs" disabled={busy !== null} onClick={() => void saveField("description")}>
-                    {t("احفظ")}
-                  </Button>
-                  <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setEditing(null)}>
-                    {t("إلغاء")}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="group relative">
-                {canEdit && (
-                  <button onClick={() => startEdit("description")} aria-label={t("عدّل الوصف")} className="absolute end-0 top-0 z-10 rounded-full p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface-2)] focus:opacity-100 group-hover:opacity-100">
-                    <PencilIcon className="h-3.5 w-3.5" />
+        {detail && (detail.comments.length > 0 || detail.comments_error || !readOnly) && (
+          <section className="work-talk" aria-label={t("التعليقات")}>
+            {(detail.comments.length > 0 || detail.comments_error) && (
+              <Comments
+                detail={detail}
+                canEdit={can("comment_edit")}
+                onEdit={async (c, body) => {
+                  if (!c.id) return;
+                  await editIssueComment(issue.integration_id, issue.key, c.id, body);
+                  await reload();
+                }}
+                onDelete={async (c) => {
+                  if (!c.id) return;
+                  await deleteIssueComment(issue.integration_id, issue.key, c.id);
+                  await reload();
+                }}
+              />
+            )}
+            {!readOnly && (
+              <div className="work-say">
+                <AutoTextarea
+                  ref={writing}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    if (busy === null) void postComment();
+                  }}
+                  rows={1}
+                  placeholder={t("اكتب تعليق")}
+                  aria-label={t("اكتب تعليق")}
+                  dir={fieldDir(comment)}
+                />
+                {comment.trim() && (
+                  <button type="button" className="tap tap-m tap-text tap-go" disabled={busy !== null} onClick={() => void postComment()}>
+                    {busy === "comment" && <SpinnerIcon className="h-3.5 w-3.5" />}
+                    {t("علّق")}
                   </button>
                 )}
-                {issue.description ? (
-                  <Markdown text={issue.description} />
-                ) : (
-                  <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                    {t("ما في وصف لهالمهمة.")}
-                  </p>
-                )}
               </div>
-            )
-          ) : tab === "comments" ? (
-            <Comments
-              detail={detail}
-              canEdit={canEditComments}
-              onEdit={async (c, body) => {
-                if (!c.id) return;
-                await editIssueComment(issue.integration_id, issue.key, c.id, body);
-                await reload();
-              }}
-              onDelete={async (c) => {
-                if (!c.id) return;
-                await deleteIssueComment(issue.integration_id, issue.key, c.id);
-                await reload();
-              }}
-            />
-          ) : tab === "work" ? (
-            detail ? (
-              <IssueWork detail={detail} account={account} onReload={reload} onAddSubtask={onAddSubtask ? () => onAddSubtask(issue) : undefined} />
-            ) : (
-              <Skeleton className="h-24 rounded-lg" />
-            )
-          ) : (
+            )}
+          </section>
+        )}
+
+        <div className="work-more">
+          <More label={t("كل التفاصيل")} open={more === "facts"} onToggle={() => setMore((v) => (v === "facts" ? null : "facts"))}>
+            <Facts issue={issue} />
+          </More>
+          <More label={t("الملفات والروابط")} count={linked} open={more === "work"} onToggle={() => setMore((v) => (v === "work" ? null : "work"))}>
+            {detail ? <IssueWork detail={detail} account={account} onReload={reload} onAddSubtask={() => onAddSubtask(issue)} /> : <Skeleton className="h-24 rounded-lg" />}
+          </More>
+          <More label={t("اللي عمله رفيق عليها")} open={more === "history"} onToggle={() => setMore((v) => (v === "history" ? null : "history"))}>
             <IssueHistory integrationId={issue.integration_id} issueKey={issue.key} />
-          )}
+          </More>
         </div>
       </div>
 
-      <footer className="flex flex-col gap-2 border-t px-5 py-3" style={{ borderColor: "var(--color-border)" }}>
-        <textarea
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          rows={2}
-          placeholder={isDone ? t("اكتب تعليق…") : t("اكتب تعليق — أو خليه مع «علّمها مكتملة»")}
-          className="input resize-none text-sm"
-          dir={fieldDir(comment)}
+      <footer className="work-foot">
+        {error && (
+          <p className="w-full text-[13px]" role="alert" style={{ color: "var(--color-danger)" }}>
+            {error}
+          </p>
+        )}
+        <button type="button" className="tap tap-text tap-go" disabled={busy !== null} onClick={() => start("auto")}>
+          {busy === "task" ? <SpinnerIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4 rtl:rotate-180" />}
+          {t("نفّذها")}
+        </button>
+        <button type="button" className="tap tap-text tap-field" disabled={busy !== null} onClick={() => start("plan")}>
+          {t("خطة أولاً")}
+        </button>
+        <button type="button" className="tap tap-text tap-field work-wide" onClick={() => onDiscuss(issue)}>
+          {t("ناقشها")}
+        </button>
+        <span className="flex-1" />
+        {!readOnly && (
+          <button type="button" className="tap tap-text" disabled={busy !== null || isDone} style={isDone ? { color: "var(--color-success)", opacity: 1 } : undefined} onClick={() => void markDone()}>
+            {busy === "complete" ? <SpinnerIcon className="h-4 w-4" /> : <DrawnCheck className="h-4 w-4" />}
+            {isDone ? t("مكتملة") : t("خلصت")}
+          </button>
+        )}
+        <ActionMenu
+          title={t("أكتر")}
+          trigger={<DotsIcon className="h-[18px] w-[18px]" />}
+          items={[
+            { id: "discuss", label: t("ناقشها"), icon: <ChatIcon />, className: "work-tight", run: () => onDiscuss(issue) },
+            ...(readOnly ? [] : [{ id: "say", label: t("اكتب تعليق"), icon: <PencilIcon />, run: () => requestAnimationFrame(() => writing.current?.focus()) }]),
+            {
+              id: "draw",
+              label: t("صمّمها"),
+              icon: <WandIcon />,
+              run: () => {
+                queueChatMessage(t("صمّملي الشاشة اللي بتوصفها المهمة #{0} ({1}) — اقرأها أول بـ issue_read.", { 0: issue.key, 1: issue.title }));
+                navigate("/chat");
+              },
+            },
+            ...(can("create") ? [{ id: "sub", label: t("مهمة فرعية"), icon: <SubtaskIcon />, run: () => onAddSubtask(issue) }] : []),
+            { id: "copy", label: t("انسخ الرابط"), icon: <CopyIcon />, after: true as const, run: () => void navigator.clipboard.writeText(issue.url).then(() => notify({ type: "success", title: t("انتسخ الرابط") })) },
+            { id: "open", label: t("افتحها بالمتصفح"), icon: <ExternalIcon />, run: () => void openExternal(issue.url) },
+          ]}
         />
-
-        <AnimatePresence mode="wait">
-          {note && (
-            <motion.p
-              key={note}
-              initial={{ opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="flex items-center gap-1.5 text-xs"
-              style={{ color: "var(--color-success)" }}
-            >
-              <DrawnCheck className="h-3.5 w-3.5" />
-              {note}
-            </motion.p>
-          )}
-          {error && (
-            <motion.p
-              key={error}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex items-start gap-1.5 text-xs"
-              style={{ color: "var(--color-danger)" }}
-            >
-              <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {error}
-            </motion.p>
-          )}
-        </AnimatePresence>
-
-        <div className="flex flex-wrap gap-1.5">
-          <Button className="px-3 py-1.5 text-xs" disabled={busy !== null || !comment.trim()} onClick={postComment}>
-            {busy === "comment" ? <SpinnerIcon className="h-3.5 w-3.5" /> : <ChatIcon className="h-3.5 w-3.5" />}
-            {t("علّق")}
-          </Button>
-
-          <CompleteButton done={isDone} busy={busy === "complete"} disabled={busy !== null} onClick={markDone} />
-
-          <SmallButton onClick={() => onDiscuss(issue)} icon={<ChatIcon className="h-3.5 w-3.5" />}>
-            {t("ناقشها")}
-          </SmallButton>
-
-          <SmallButton
-            disabled={busy !== null}
-            onClick={() => run("task", async () => {
-              await onRunTask(issue, "auto");
-              return t("انفتحت مهمة عليها");
-            })}
-            icon={busy === "task" ? <SpinnerIcon className="h-3.5 w-3.5" /> : <TasksIcon className="h-3.5 w-3.5" />}
-          >
-            {t("نفّذها")}
-          </SmallButton>
-
-          <SmallButton
-            disabled={busy !== null}
-            onClick={() => run("task", async () => {
-              await onRunTask(issue, "plan");
-              return t("انفتحت مهمة عليها");
-            })}
-            icon={<TasksIcon className="h-3.5 w-3.5" />}
-          >
-            {t("خطة أولاً")}
-          </SmallButton>
-
-          <SmallButton
-            onClick={() => {
-              queueChatMessage(t("صمّملي الشاشة اللي بتوصفها المهمة #{0} ({1}) — اقرأها أول بـ issue_read.", { 0: issue.key, 1: issue.title }));
-              navigate("/chat");
-            }}
-            icon={<WandIcon className="h-3.5 w-3.5" />}
-          >
-            {t("صمّمها")}
-          </SmallButton>
-
-          <SmallButton
-            onClick={() => void navigator.clipboard.writeText(issue.url).then(() => flash(t("انتسخ الرابط")))}
-            icon={<CopyIcon className="h-3.5 w-3.5" />}
-          >
-            {t("انسخ الرابط")}
-          </SmallButton>
-
-          <a
-            href={issue.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
-            style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-          >
-            <LinkIcon className="h-3.5 w-3.5" />
-            {t("افتحها")}
-          </a>
-        </div>
       </footer>
-    </motion.aside>
+    </>
   );
 }
 
-/** The real status control: whatever the tracker says this issue can become. */
-function StatusControl({
-  issue,
-  options,
-  busy,
-  onPick,
-}: {
-  issue: TrackerIssue;
-  options: StatusOption[];
-  busy: boolean;
-  onPick: (option: StatusOption) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-
-  if (options.length === 0) return null;
-
+function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <div ref={ref} className="relative mt-4">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        disabled={busy}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-start transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-60"
-        style={{ borderColor: "var(--color-border)" }}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className="h-2 w-2 shrink-0 rounded-full"
-            style={{ background: CATEGORY_COLOR[issue.status_category ?? "todo"] }}
-          />
-          <span className="min-w-0">
-            <span className="block text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-              {t("الحالة")}
-            </span>
-            <span className="block truncate text-sm">{issue.status}</span>
-          </span>
-        </span>
-        {busy ? (
-          <SpinnerIcon className="h-4 w-4" style={{ color: "var(--color-ink-muted)" }} />
-        ) : (
-          <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }} style={{ color: "var(--color-ink-muted)" }}>
-            ▾
-          </motion.span>
-        )}
-      </button>
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="tap tap-s ms-1 align-middle opacity-0 focus-visible:opacity-100 group-hover:opacity-100">
+      <PencilIcon className="h-3.5 w-3.5" />
+    </button>
+  );
+}
 
-      <AnimatePresence>
-        {open && (
-          <motion.ul
-            initial={{ opacity: 0, y: -4, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
-            transition={{ duration: 0.18, ease: easeOutExpo }}
-            className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border p-1 shadow-lg"
-            style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-          >
-            {options.map((option) => (
-              <li key={option.id}>
-                <button
-                  onClick={() => {
-                    setOpen(false);
-                    onPick(option);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-sm transition-colors hover:bg-[var(--color-surface-2)]"
-                >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: CATEGORY_COLOR[option.category ?? "todo"] }}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{option.name}</span>
-                  {option.category && (
-                    <span className="shrink-0 text-[10px]" style={{ color: "var(--color-ink-muted)" }}>
-                      {CATEGORY_LABEL[option.category]}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </motion.ul>
-        )}
-      </AnimatePresence>
-    </div>
+/** A part that's there when it's wanted: it loads only once opened. */
+function More({ label, count, open, onToggle, children }: { label: string; count?: number; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <section>
+      <button type="button" className="work-more-head" aria-expanded={open} onClick={onToggle}>
+        {label}
+        {Boolean(count) && <span className="num">{count}</span>}
+        <ChevronDownIcon className={`ms-auto h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      <Reveal open={open}>
+        <div className="pb-4 pt-1">{children}</div>
+      </Reveal>
+    </section>
   );
 }
 
@@ -575,17 +475,16 @@ function Facts({ issue }: { issue: TrackerIssue }) {
   add(t("الحساب"), issue.integration_name);
 
   return (
-    <dl className="mt-4 grid grid-cols-2 gap-2">
+    <dl className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-3 pb-3">
       {rows.map((row) => (
         <div
           key={row.label}
-          className="min-w-0 rounded-lg px-3 py-2"
-          style={{ background: "var(--color-bg)" }}
+          className="min-w-0"
         >
           <dt className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
             {row.label}
           </dt>
-          <dd className="mt-0.5 truncate text-xs" dir="auto">
+          <dd className="mt-0.5 truncate text-[13px]">
             {row.value}
           </dd>
         </div>
@@ -612,7 +511,7 @@ function Person({ name }: { name: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-medium"
+        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] text-[9px] font-medium"
         style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}
       >
         {initials}
@@ -665,104 +564,6 @@ function Comments({
   );
 }
 
-function TabButton({
-  active,
-  onClick,
-  count,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  count?: number;
-  children: React.ReactNode;
-}) {
-  return (
-    <button onClick={onClick} className="relative px-2.5 pb-2 pt-1 text-xs" style={{ color: active ? "var(--color-ink)" : "var(--color-ink-muted)" }}>
-      <span className="flex items-center gap-1.5">
-        {children}
-        {count !== undefined && count > 0 && (
-          <span className="rounded-full px-1.5 text-[10px] tabular-nums" style={{ background: "var(--color-surface-2)" }}>
-            {count}
-          </span>
-        )}
-      </span>
-      {active && (
-        <motion.span
-          layoutId="issue-tab"
-          className="absolute inset-x-1 bottom-0 h-0.5 rounded-full"
-          style={{ background: "var(--color-ink)" }}
-          transition={snappy}
-        />
-      )}
-    </button>
-  );
-}
-
-/** The completion button: idle → spinner → a check that stays. */
-function CompleteButton({
-  done,
-  busy,
-  disabled,
-  onClick,
-}: {
-  done: boolean;
-  busy: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <motion.button
-      whileTap={done ? undefined : { scale: 0.96 }}
-      onClick={onClick}
-      disabled={disabled || done}
-      className="inline-flex items-center gap-1.5 overflow-hidden rounded-lg border px-3 py-1.5 text-xs transition-colors disabled:cursor-not-allowed"
-      style={{
-        borderColor: done ? "var(--color-success)" : "var(--color-border)",
-        color: "var(--color-success)",
-        background: done ? "color-mix(in oklch, var(--color-success) 12%, transparent)" : "transparent",
-      }}
-    >
-      <AnimatePresence mode="wait" initial={false}>
-        {busy ? (
-          <motion.span key="busy" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-            <SpinnerIcon className="h-3.5 w-3.5" />
-          </motion.span>
-        ) : (
-          <motion.span key="idle" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-            <DrawnCheck className="h-3.5 w-3.5" />
-          </motion.span>
-        )}
-      </AnimatePresence>
-      {done ? t("مكتملة") : t("علّمها مكتملة")}
-    </motion.button>
-  );
-}
-
-function SmallButton({
-  onClick,
-  icon,
-  disabled = false,
-  children,
-}: {
-  onClick: () => void;
-  icon: React.ReactNode;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <motion.button
-      whileTap={{ scale: 0.96 }}
-      onClick={onClick}
-      disabled={disabled}
-      className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-50"
-      style={{ borderColor: "var(--color-border)" }}
-    >
-      {icon}
-      {children}
-    </motion.button>
-  );
-}
-
 function CommentItem({
   comment,
   canEdit,
@@ -778,7 +579,7 @@ function CommentItem({
   const [body, setBody] = useState(comment.body);
   const [confirming, setConfirming] = useState(false);
   return (
-    <motion.li variants={listItem} className="group rounded-lg px-3 py-2" style={{ background: "var(--color-bg)" }}>
+    <motion.li variants={listItem} className="group">
       <p className="flex items-center justify-between gap-2 text-xs" style={{ color: "var(--color-ink-muted)" }}>
         <Person name={comment.author} />
         <span className="flex shrink-0 items-center gap-1">
@@ -803,7 +604,7 @@ function CommentItem({
       </p>
       {editing ? (
         <div className="mt-1 flex flex-col gap-1.5">
-          <textarea className="input min-h-20 text-sm" dir="auto" value={body} onChange={(e) => setBody(e.target.value)} />
+          <AutoTextarea className="input min-h-20 text-sm" dir="auto" value={body} onChange={(e) => setBody(e.target.value)} />
           <div className="flex gap-1.5">
             <Button className="px-2.5 py-1 text-xs" onClick={async () => { await onEdit(comment, body); setEditing(false); }} disabled={!body.trim()}>
               {t("احفظ")}

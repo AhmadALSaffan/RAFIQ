@@ -22,3 +22,4 @@ export * from "./workspaces";
 export * from "./backup";
 export * from "./motion";
 export * from "./notes";
+export * from "./home";

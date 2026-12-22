@@ -7,11 +7,10 @@
  */
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { getAuthAIConfig, saveAuthAIConfig } from "../../lib/api";
 import type { AuthAIConfig } from "../../lib/types";
-import { AlertIcon } from "../../components/Icons";
-import { Button, DrawnCheck, ErrorText } from "../../components/ui";
+import { Reveal } from "../../components/ui";
+import { Row, Switch } from "../settings/controls";
 
 import { t } from "../../i18n";
 export function AuthAICard({ onChanged }: { onChanged: () => void }) {
@@ -56,111 +55,55 @@ export function AuthAICard({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <div
-      className="rounded-2xl border px-4 py-3"
-      style={{
-        borderColor: config.enabled ? "var(--color-pending)" : "transparent",
-        background: "var(--color-surface)",
-      }}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            AuthAI
-            <Chip label={t("تجريبي")} />
-            <Chip label={t("غير رسمي")} />
-          </p>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            {t("تسجيل دخول بحساب ChatGPT أو Grok أو GitHub Copilot عن طريق relay خارجي.")}
-          </p>
-        </div>
-        <button
-          role="switch"
-          aria-checked={config.enabled}
-          aria-label={t("فعّل AuthAI")}
-          disabled={saving}
-          onClick={() => void save({ enabled: !config.enabled })}
-          className="flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200"
-          style={{
-            background: config.enabled ? "var(--color-pending)" : "var(--color-surface-2)",
-            justifyContent: config.enabled ? "flex-end" : "flex-start",
-          }}
-        >
-          <motion.span layout className="h-5 w-5 rounded-full bg-white shadow-sm" />
-        </button>
-      </div>
-
-      <div
-        className="mt-3 flex gap-2 rounded-md px-3 py-2.5 text-xs leading-relaxed"
-        style={{ background: "color-mix(in oklch, var(--color-pending) 10%, transparent)", color: "var(--color-ink)" }}
-      >
-        <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--color-pending)" }} />
-        <span>
+    <Row
+      label={
+        <>
+          AuthAI <span className="set-note">{t("تجريبي وغير رسمي")}</span>
+        </>
+      }
+      hint={
+        <>
+          {t("تسجيل دخول بحساب ChatGPT أو Grok أو GitHub Copilot عن طريق relay خارجي.")}{" "}
           {t("AuthAI مشروع مستقل مش تابع لـ OpenAI ولا xAI ولا GitHub. بيسجّل الدخول بنفس الطريقة اللي بتستعملها أدوات هالشركات الرسمية، وحسب توثيقه بيوصّل طلبات ChatGPT لواجهة ChatGPT الداخلية — وهاد مش مسموح رسمياً للتطبيقات التانية. الشركات ممكن توقفه أو تغيّره بأي وقت، واستعماله ممكن يخالف شروطها ويعرّض حسابك للإيقاف. رسائلك بتمرق على الـ relay اللي بتختاره. استعمله لتجارب شخصية بس.")}
-        </span>
-      </div>
-
-      <AnimatePresence initial={false}>
-        {config.enabled && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="mt-3 grid gap-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
-              <label className="flex flex-col gap-1 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                {t("عنوان الـ relay")}
-                <input
-                  value={relay}
-                  onChange={(e) => setRelay(e.target.value)}
-                  placeholder="https://relay.authai.io"
-                  className="input font-mono text-xs"
-                  dir="ltr"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                App secret {config.has_secret && <span style={{ color: "var(--color-success)" }}>{t("— محفوظ بخزنة ويندوز")}</span>}
-                <input
-                  value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
-                  type="password"
-                  placeholder={config.has_secret ? t("••••••••  (اتركه فاضي لتضل القيمة نفسها)") : "AUTH_AI_SECRET"}
-                  className="input font-mono text-xs"
-                  dir="ltr"
-                  autoComplete="off"
-                />
-              </label>
+        </>
+      }
+      below={
+        <>
+          {/* Said plainly before it's on, not only in a hint that has to be opened. */}
+          <p className="set-note" style={{ color: "var(--color-pending)" }}>
+            {t("ممكن يخالف شروط هالشركات ويعرّض حسابك للإيقاف، ورسائلك بتمرق على خادم خارجي.")}
+          </p>
+          <Reveal open={config.enabled}>
+            <div className="set-field">
+              <input value={relay} onChange={(e) => setRelay(e.target.value)} placeholder="https://relay.authai.io" aria-label={t("عنوان الـ relay")} title={t("عنوان الـ relay")} className="input font-mono" dir="ltr" />
+              <input
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+                type="password"
+                placeholder={config.has_secret ? t("••••••••  (اتركه فاضي لتضل القيمة نفسها)") : "App secret"}
+                aria-label="App secret"
+                className="input font-mono"
+                dir="ltr"
+                autoComplete="off"
+              />
+              <button type="button" className="tap tap-m tap-text tap-field" disabled={saving} onClick={() => void save({ enabled: true, withFields: true })}>
+                {saved ? t("انحفظ") : t("احفظ")}
+              </button>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
+            <p className="set-note mt-1">
+              {config.has_secret && <span style={{ color: "var(--color-success)" }}>{t("— محفوظ بخزنة ويندوز")} </span>}
               {t("الـ relay المستضاف بيحتاج app secret من authai.io. إذا مستضيف الـ relay عندك، حط عنوانه وما بتحتاج secret.")}
             </p>
-            <div className="mt-2 flex items-center gap-2">
-              <Button variant="ghost" className="px-2.5 py-1 text-xs" disabled={saving} onClick={() => void save({ enabled: true, withFields: true })}>
-                {t("احفظ")}
-              </Button>
-              {saved && (
-                <span className="flex items-center gap-1 text-xs" style={{ color: "var(--color-success)" }}>
-                  <DrawnCheck className="h-3.5 w-3.5" />
-                  {t("انحفظ")}
-                </span>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <ErrorText message={error} />
-    </div>
-  );
-}
-
-function Chip({ label }: { label: string }) {
-  return (
-    <span
-      className="rounded-full border px-2 py-0.5 text-[11px] font-normal"
-      style={{ borderColor: "color-mix(in oklch, var(--color-pending) 45%, transparent)", color: "var(--color-pending)" }}
+          </Reveal>
+          {error && (
+            <p className="set-bad" role="alert">
+              {error}
+            </p>
+          )}
+        </>
+      }
     >
-      {label}
-    </span>
+      <Switch checked={config.enabled} onChange={(enabled) => !saving && void save({ enabled })} label={t("فعّل AuthAI")} />
+    </Row>
   );
 }

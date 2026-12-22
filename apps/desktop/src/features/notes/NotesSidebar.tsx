@@ -5,7 +5,7 @@
  * a ⋯ button with the same actions as its right-click menu.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   IconChevronDown,
@@ -26,6 +26,9 @@ import { useElementMenu, SEPARATOR, type MenuEntry } from "../../components/Cont
 import { FolderIcon, PencilIcon, PinIcon, TrashIcon, ExternalIcon } from "../../components/Icons";
 import { wordsDir } from "../../lib/noteBidi";
 import { timeAgo } from "../../lib/time";
+import { useBatches } from "../../lib/batches";
+import { LoadFailed } from "../../components/ui";
+import { SkeletonRows } from "../../components/easy/skeleton";
 import { direction, t } from "../../i18n";
 
 export interface SidebarActions {
@@ -113,9 +116,50 @@ function openRowMenu(event: React.MouseEvent<HTMLElement>) {
   event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left, clientY: box.bottom + 4 }));
 }
 
-export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | null; current: string | null; actions: SidebarActions }) {
+/** The rows of one folder (or of the top), drawn in batches as the list scrolls. */
+function Rows({ nodes, children }: { nodes: Node[]; children: (shown: Node[]) => ReactNode }) {
+  const { limit, end } = useBatches<HTMLLIElement>(nodes.length, { size: 20 });
+  return (
+    <>
+      {children(nodes.length > limit ? nodes.slice(0, limit) : nodes)}
+      {nodes.length > limit && <li ref={end} aria-hidden className="h-px" />}
+    </>
+  );
+}
+
+const ROW_HEIGHT = 53;
+
+/** An open folder's rows: only their space is kept until the list scrolls near them. */
+function FolderRows(props: { nodes: Node[]; children: (shown: Node[]) => ReactNode }) {
+  const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
+  const space = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (near || !space.current) return;
+    const observer = new IntersectionObserver((seen) => seen.some((e) => e.isIntersecting) && setNear(true), { root: space.current.closest(".overflow-y-auto"), rootMargin: "600px" });
+    observer.observe(space.current);
+    return () => observer.disconnect();
+  }, [near]);
+  if (near) return <Rows {...props} />;
+  return <li ref={space} aria-hidden style={{ height: props.nodes.length * ROW_HEIGHT }} />;
+}
+
+export function NotesSidebar({
+  tree,
+  error,
+  onRetry,
+  current,
+  actions,
+}: {
+  tree: NotesTree | null;
+  error: Error | null;
+  onRetry: () => void;
+  current: string | null;
+  actions: SidebarActions;
+}) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<NoteHit[] | null>(null);
+  const [searchError, setSearchError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(stored(COLLAPSED_KEY, (raw) => JSON.parse(raw) as string[], [])));
   const [sort, setSort] = useState<Sort>(() => stored<Sort>(SORT_KEY, (raw) => (raw === "name" ? "name" : "recent"), "recent"));
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -129,6 +173,7 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
 
   useEffect(() => {
     const q = query.trim();
+    setSearchError(null);
     if (!q) {
       setHits(null);
       return;
@@ -137,13 +182,17 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
     const id = setTimeout(() => {
       searchNotes(q)
         .then((h) => alive && setHits(h))
-        .catch(() => alive && setHits([]));
+        .catch((e: Error) => {
+          if (!alive) return;
+          setHits(null);
+          setSearchError(e);
+        });
     }, 180);
     return () => {
       alive = false;
       clearTimeout(id);
     };
-  }, [query]);
+  }, [query, attempt]);
 
   // A note opened from a link or a search shows inside its folders.
   useEffect(() => {
@@ -246,7 +295,7 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
             <div
               {...dragProps(entry.path)}
               onContextMenu={menu(() => folderMenu(entry))}
-              className="group relative flex items-center rounded-xl transition-colors hover:bg-[var(--color-surface-2)]"
+              className="group relative flex items-center rounded-[10px] transition-colors hover:bg-[var(--color-surface-2)]"
               style={{
                 marginInlineStart: depth * 14,
                 background: dropping ? "color-mix(in oklch, var(--color-accent) 16%, transparent)" : undefined,
@@ -282,7 +331,7 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
               {open && (
                 <motion.ul initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }} className="overflow-hidden">
                   {children.length ? (
-                    renderNodes(children, depth + 1)
+                    <FolderRows nodes={children}>{(shown) => renderNodes(shown, depth + 1)}</FolderRows>
                   ) : (
                     <li className="py-1.5 text-[12px]" style={{ paddingInlineStart: 44 + depth * 14, color: "var(--color-ink-muted)" }}>
                       {t("فاضي — اسحب ملاحظة لهون")}
@@ -311,51 +360,38 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
   }
 
   return (
-    <aside className="flex h-full w-[288px] shrink-0 flex-col border-e" style={{ borderColor: "var(--color-border)", background: "color-mix(in oklch, var(--color-surface) 55%, transparent)" }}>
-      <div className="px-4 pb-3 pt-5">
+    <aside className="work-list">
+      <div className="px-3 pb-2 pt-3">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="flex items-baseline gap-2 text-[22px] font-extrabold leading-none" style={{ fontFamily: "var(--font-display)" }}>
+          <h1 className="px-2 text-[22px] font-extrabold leading-none">
             {t("ملاحظات")}
-            {total > 0 && (
-              <span className="text-xs font-semibold tabular-nums" style={{ color: "var(--color-ink-muted)" }}>
-                {total}
-              </span>
-            )}
+            {total > 0 && <span className="num ms-2 text-sm font-normal opacity-60">{total}</span>}
           </h1>
-          <div className="flex items-center">
-            <IconButton label={t("مجلد جديد")} onClick={() => actions.newFolder("")}>
+          <div className="flex items-center gap-0.5">
+            <button type="button" className="tap" onClick={() => actions.newFolder("")} title={t("مجلد جديد")} aria-label={t("مجلد جديد")}>
               <IconFolderPlus size={18} stroke={1.6} />
-            </IconButton>
-            <IconButton label={t("افتح ملف Markdown من جهازك")} onClick={actions.openFile}>
+            </button>
+            <button type="button" className="tap" onClick={actions.openFile} title={t("افتح ملف Markdown من جهازك")} aria-label={t("افتح ملف Markdown من جهازك")}>
               <IconFileImport size={18} stroke={1.6} />
-            </IconButton>
+            </button>
+            <button type="button" className="tap tap-go" onClick={() => actions.newNote("")} title={t("ملاحظة جديدة")} aria-label={t("ملاحظة جديدة")}>
+              <IconPlus size={18} stroke={2.2} />
+            </button>
           </div>
         </div>
 
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.98 }}
-          onClick={() => actions.newNote("")}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition-[filter] hover:brightness-110"
-          style={{ background: "var(--color-accent)", color: "var(--color-accent-ink)" }}
-        >
-          <IconPlus size={17} stroke={2.2} />
-          {t("ملاحظة جديدة")}
-        </motion.button>
-
-        <label className="mt-3 flex items-center gap-2 rounded-xl px-3 py-2" style={{ background: "var(--color-surface-2)" }}>
-          <IconSearch size={15} stroke={1.8} style={{ color: "var(--color-ink-muted)" }} />
+        <label className="work-find mt-2.5">
+          <IconSearch size={16} stroke={1.8} className="shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setQuery("")}
             placeholder={t("دوّر بالملاحظات…")}
             dir={query ? textDir(query) : direction()}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
             aria-label={t("دوّر بالملاحظات…")}
           />
           {query && (
-            <button type="button" onClick={() => setQuery("")} aria-label={t("امسح البحث")} className="opacity-60 hover:opacity-100">
+            <button type="button" onClick={() => setQuery("")} aria-label={t("امسح البحث")} className="tap tap-s">
               <IconX size={14} />
             </button>
           )}
@@ -363,7 +399,9 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
-        {hits ? (
+        {searchError ? (
+          <LoadFailed className="mx-2 mt-2" text={t("ما قدرت أبحث بالملاحظات.")} error={searchError} onRetry={() => setAttempt((n) => n + 1)} />
+        ) : hits ? (
           <>
             <SectionLabel>{hits.length ? t("{0} نتيجة", { 0: hits.length }) : t("ما في ملاحظة فيها هالكلام")}</SectionLabel>
             <ul className="flex flex-col gap-0.5">
@@ -372,8 +410,8 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
                   <button
                     type="button"
                     onClick={() => actions.open(hit.path)}
-                    className="w-full rounded-xl px-3 py-2 text-start transition-colors hover:bg-[var(--color-surface-2)]"
-                    style={{ background: hit.path === current ? "color-mix(in oklch, var(--color-accent) 13%, transparent)" : undefined }}
+                    className="w-full rounded-[10px] px-3 py-2 text-start transition-colors hover:bg-[var(--color-surface-2)]"
+                    style={{ background: hit.path === current ? "var(--color-surface-2)" : undefined }}
                   >
                     <span className="block truncate text-[13.5px] font-semibold" dir={textDir(hit.title)}>
                       {hit.title}
@@ -419,8 +457,7 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
                 <button
                   type="button"
                   onClick={changeSort}
-                  className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
-                  style={{ color: "var(--color-ink-muted)" }}
+                  className="tap tap-s tap-text !text-xs"
                   title={t("الترتيب")}
                 >
                   {sort === "recent" ? <IconClockHour4 size={13} /> : <IconSortAscendingLetters size={13} />}
@@ -429,15 +466,25 @@ export function NotesSidebar({ tree, current, actions }: { tree: NotesTree | nul
               )}
             </div>
 
-            {nodes.length === 0 ? (
-              <div className="mx-2 mt-2 rounded-2xl px-4 py-6 text-center" style={{ background: "var(--color-surface-2)" }}>
+            {!tree ? (
+              error ? (
+                <LoadFailed className="mx-2 mt-2" text={t("ما قدرت أحمّل الملاحظات.")} error={error} onRetry={onRetry} />
+              ) : (
+                <SkeletonRows rows={6} height={48} className="mt-2" />
+              )
+            ) : nodes.length === 0 ? (
+              <div className="px-4 py-8 text-center">
                 <p className="text-sm font-semibold">{t("لسا ما في ملاحظات")}</p>
                 <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
                   {t("اكتب أول وحدة، أو اعمل مجلد ترتّب فيه.")}
                 </p>
               </div>
             ) : (
-              <ul className="flex flex-col gap-0.5">{renderNodes(nodes, 0)}</ul>
+              <ul className="flex flex-col gap-0.5">
+                <Rows key={sort} nodes={nodes}>
+                  {(shown) => renderNodes(shown, 0)}
+                </Rows>
+              </ul>
             )}
           </>
         )}
@@ -475,10 +522,9 @@ function NoteRow({
     <div
       {...drag}
       onContextMenu={onMenu}
-      className="group relative flex items-start rounded-xl transition-colors hover:bg-[var(--color-surface-2)]"
-      style={{ marginInlineStart: depth * 14, background: active ? "color-mix(in oklch, var(--color-accent) 13%, transparent)" : undefined }}
+      className="group relative flex items-start rounded-[10px] transition-colors hover:bg-[var(--color-surface-2)]"
+      style={{ marginInlineStart: depth * 14, background: active ? "var(--color-surface-2)" : undefined }}
     >
-      {active && <span className="absolute inset-y-2 start-0 w-[3px] rounded-full" style={{ background: "var(--color-accent)" }} />}
       <button type="button" onClick={onOpen} aria-current={active ? "page" : undefined} className="min-w-0 flex-1 py-2 pe-1 ps-3 text-start">
         <span className="flex items-center gap-1.5">
           {pinned && <IconPin size={11} className="shrink-0 opacity-60" />}
@@ -519,22 +565,7 @@ function RowButton({ label, onClick, children }: { label: string; onClick: (e: R
       }}
       title={label}
       aria-label={label}
-      className="grid h-7 w-7 place-items-center rounded-lg transition-colors hover:bg-[var(--color-surface)]"
-      style={{ color: "var(--color-ink-muted)" }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-[var(--color-surface-2)]"
+      className="grid h-7 w-7 place-items-center rounded-[8px] transition-colors hover:bg-[var(--color-border)]"
       style={{ color: "var(--color-ink-muted)" }}
     >
       {children}

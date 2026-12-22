@@ -23,7 +23,7 @@ export function SourcesList({ parts, text }: { parts: ChatPart[]; text: string }
           type="button"
           onClick={() => void revealPath(s.path)}
           title={s.path}
-          className="flex max-w-72 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+          className="flex max-w-72 items-center gap-1.5 rounded-[8px] border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
           style={{ borderColor: "var(--color-border)" }}
         >
           <span className="num font-semibold" style={{ color: "var(--color-accent)" }}>

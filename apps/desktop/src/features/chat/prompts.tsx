@@ -18,6 +18,7 @@ import { easeOutExpo } from "../../lib/motion";
 import { t } from "../../i18n";
 import { fillPrompt, variablesOf } from "../../lib/variables";
 import { RichTextEditor } from "../../components/arc/rich-text-editor/rich-text-editor";
+import { notifyFailed } from "../../lib/toast";
 
 // The `{{name}}` rule is shared with task templates (lib/variables.ts).
 export { fillPrompt, variablesOf } from "../../lib/variables";
@@ -35,7 +36,7 @@ function Variables({ names }: { names: string[] }) {
       {names.map((n) => (
         <span
           key={n}
-          className="rounded-full border px-2 py-0.5 font-mono text-[10.5px]"
+          className="rounded-[8px] border px-2 py-0.5 font-mono text-[10.5px]"
           style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}
           dir="auto"
         >
@@ -170,7 +171,7 @@ export function PromptLibraryDialog({
     if (confirming !== prompt.id) return setConfirming(prompt.id);
     setPrompts((prev) => prev?.filter((p) => p.id !== prompt.id) ?? prev);
     setConfirming(null);
-    await deletePrompt(prompt.id).catch(() => undefined);
+    await deletePrompt(prompt.id).catch((e) => notifyFailed(t("ما قدرت أحذف"), e));
   }
 
   if (editing) {

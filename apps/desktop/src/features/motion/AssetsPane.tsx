@@ -27,6 +27,7 @@ import { CubeIcon, PhotoIcon, SpinnerIcon, TrashIcon, UploadIcon, VolumeIcon } f
 import type { Scene } from "./engine/types";
 import { VideoClip } from "./engine/video";
 import { addAssetOps, addAudioOps, addLayerOps, newLayer, uniqueId, type Op } from "./sceneEdit";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 async function probe(file: File): Promise<{ width?: number; height?: number; duration?: number }> {
   try {
@@ -263,7 +264,7 @@ export function AssetsPane({ projectId, scene, time, onChange }: { projectId: st
               )}
               <button
                 aria-label={t("احذف")}
-                className="rounded-full p-1.5 hover:bg-[var(--color-surface)]"
+                className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface)]"
                 onClick={async () => {
                   await deleteMotionAsset(asset.id);
                   await load();
@@ -278,7 +279,7 @@ export function AssetsPane({ projectId, scene, time, onChange }: { projectId: st
 
       <div className="flex flex-col gap-2">
         <BracketLabel>{t("تعليق صوتي")}</BracketLabel>
-        <textarea value={voText} onChange={(e) => setVoText(e.target.value)} rows={3} dir={fieldDir(voText)} placeholder={t("اكتب اللي بدك ينحكى…")} className="resize-none rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }} />
+        <AutoTextarea value={voText} onChange={(e) => setVoText(e.target.value)} rows={3} dir={fieldDir(voText)} placeholder={t("اكتب اللي بدك ينحكى…")} className="input resize-none" />
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
             {t("بيتبعت النص لمزوّد الصوت اللي اخترته بالإعدادات.")}
@@ -294,7 +295,7 @@ export function AssetsPane({ projectId, scene, time, onChange }: { projectId: st
         {keys.unsplash || keys.pexels ? (
           <>
             <div className="flex gap-2">
-              <input value={stockQuery} onChange={(e) => setStockQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void findStock()} placeholder={t("دوّر… (بالإنجليزي أفضل)")} className="min-w-0 flex-1 rounded-xl border px-3 py-1.5 text-sm outline-none" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }} dir="auto" />
+              <input value={stockQuery} onChange={(e) => setStockQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void findStock()} placeholder={t("دوّر… (بالإنجليزي أفضل)")} className="input min-w-0 flex-1 py-1.5" dir="auto" />
               <Button onClick={() => void findStock()} disabled={!stockQuery.trim() || busy === "stock"}>
                 {busy === "stock" ? <SpinnerIcon className="h-3.5 w-3.5" /> : t("دوّر")}
               </Button>

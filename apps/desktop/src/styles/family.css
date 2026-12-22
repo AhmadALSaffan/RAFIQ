@@ -1,0 +1,714 @@
+/* One family of shapes for everything the user presses or writes in: 16px on what holds
+   things, 10px on what's pressed, 7–8px on what sits inside those. Nothing round. Moves are
+   CSS only, on transform and opacity, so the text box costs nothing while it's typed in. */
+
+:root {
+  --ease-family: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── What's pressed ── */
+.tap {
+  --tap: 34px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 10px;
+  color: var(--color-ink-muted);
+  transition:
+    background-color 0.18s,
+    color 0.18s,
+    transform 0.18s var(--ease-family);
+}
+.tap:hover:not(:disabled),
+.tap[aria-expanded="true"],
+.tap[aria-pressed="true"] {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+.tap:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.tap:disabled {
+  opacity: 0.4;
+}
+.tap-m {
+  --tap: 30px;
+  border-radius: 8px;
+}
+.tap-s {
+  --tap: 28px;
+  border-radius: 8px;
+}
+/* The same button with words in it. */
+.tap-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  padding-inline: 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tap-field {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+
+/* The one that says yes. */
+.tap-go,
+.tap-go:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+.tap-go:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+.tap > kbd {
+  font: 500 10.5px var(--font-mono);
+  opacity: 0.65;
+}
+
+/* ── The box you write in ── */
+.msg-box {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  transition: border-color 0.2s;
+}
+.msg-box:focus-within {
+  border-color: color-mix(in oklch, var(--color-ink) 34%, transparent);
+}
+.msg-text {
+  display: block;
+  width: 100%;
+  resize: none;
+  background: transparent;
+  /* The whole box shows the focus. */
+  outline: none !important;
+  padding: 12px 15px 4px;
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  color: var(--color-ink);
+}
+.msg-text::placeholder {
+  color: var(--color-ink-muted);
+  opacity: 1;
+}
+.msg-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 7px 7px;
+}
+
+/* ── Send, and stop in its place ── */
+.send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  transition:
+    background-color 0.22s,
+    color 0.22s,
+    transform 0.18s var(--ease-family);
+}
+.send > svg {
+  grid-area: 1 / 1;
+  width: 17px;
+  height: 17px;
+  transition:
+    opacity 0.18s,
+    transform 0.3s var(--ease-family);
+}
+.send .stop {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.send[data-state="idle"] {
+  background: var(--color-surface-2);
+  color: var(--color-ink-muted);
+  cursor: default;
+}
+.send[data-state="busy"] {
+  background: var(--color-inverse);
+  color: var(--color-on-inverse);
+}
+.send[data-state="busy"] .up {
+  opacity: 0;
+  transform: translateY(-12px);
+}
+.send[data-state="busy"] .stop {
+  opacity: 1;
+  transform: none;
+}
+
+/* ── Menus: one line a choice ── */
+.menu-box {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 13px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 12px 32px -10px rgb(20 18 12 / 0.35);
+}
+:is([data-theme="dark"]) .menu-box {
+  box-shadow: 0 14px 36px -8px rgb(0 0 0 / 0.75);
+}
+.menu-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Two lines a choice. */
+.menu-row-2 {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding-block: 6px;
+  white-space: normal;
+}
+.menu-row-2 > * {
+  max-width: 100%;
+}
+/* One highlight, sliding from row to row (components/MenuPanel.tsx says where to). */
+.glide {
+  position: relative;
+}
+.glide::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--glide-x, 0);
+  width: var(--glide-w, 100%);
+  height: var(--glide-h, 0);
+  border-radius: 9px;
+  background: var(--color-surface-2);
+  opacity: 0;
+  transform: translateY(var(--glide-y, 0));
+  pointer-events: none;
+}
+.glide[data-glide]::before {
+  opacity: 1;
+}
+.glide[data-glide="on"]::before {
+  transition:
+    transform 0.2s var(--ease-family),
+    height 0.2s var(--ease-family),
+    opacity 0.12s;
+}
+.glide .menu-row {
+  position: relative;
+}
+/* The highlight is the focus here. */
+.glide:focus-visible,
+.glide .menu-row:focus-visible {
+  outline: none !important;
+}
+/* What opened the menu turns with it: an arrow over, a plus into an x. */
+.turn {
+  transition: transform 0.28s var(--ease-family);
+}
+[aria-expanded="true"] > .turn {
+  transform: rotate(180deg);
+}
+[aria-expanded="true"] > .turn-x {
+  transform: rotate(45deg);
+}
+.menu-row > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.menu-head {
+  padding: 6px 9px 2px;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+.menu-line {
+  margin: 4px;
+  border-top: 1px solid var(--color-border);
+}
+
+/* Levels side by side. */
+.seg {
+  display: flex;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.seg > button {
+  flex: 1 1 auto;
+  height: 26px;
+  padding-inline: 5px;
+  white-space: nowrap;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+  transition:
+    background-color 0.16s,
+    color 0.16s;
+}
+.seg > button:hover {
+  color: var(--color-ink);
+}
+.seg > button[aria-checked="true"],
+.seg > button[aria-selected="true"] {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+/* A switch: a small square that slides. `aria-checked` sits on the button around it. */
+.sw {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--color-border);
+  transition: background-color 0.2s;
+}
+.sw::before {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--color-ink-muted);
+  transition:
+    transform 0.22s var(--ease-family),
+    background-color 0.2s;
+}
+[aria-checked="true"] > .sw,
+.sw[aria-checked="true"] {
+  background: var(--color-accent);
+}
+[aria-checked="true"] > .sw::before,
+.sw[aria-checked="true"]::before {
+  background: #fff;
+  transform: translateX(12px);
+}
+[aria-checked="true"] > .sw:dir(rtl)::before,
+.sw[aria-checked="true"]:dir(rtl)::before {
+  transform: translateX(-12px);
+}
+
+/* Small to look at, not to press. */
+button.sw::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.sw[data-tone="danger"][aria-checked="true"] {
+  background: var(--color-danger);
+}
+.sw[data-tone="pending"][aria-checked="true"] {
+  background: var(--color-pending);
+}
+
+/* A tick box in the same corners. */
+.tick-box {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--color-ink-muted);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.tick-box:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.tick-box:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-top: -2px;
+  border: solid var(--color-accent-ink);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+/* Something that opens in place: its height follows its content, without measuring it. */
+.slide {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.36s var(--ease-family);
+}
+.slide[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.slide > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── The working line, and what's under it ── */
+.work-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  max-width: 100%;
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--color-ink-muted);
+  text-align: start;
+}
+button.work-line:hover {
+  color: var(--color-ink);
+}
+.work-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.work-slot > svg {
+  width: 15px;
+  height: 15px;
+}
+.work-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-inline-start: 27px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--color-ink-muted);
+}
+/* While it works: the last three lines of it, the older ones fading out at the top. */
+.work-window {
+  max-height: 74px;
+  overflow: hidden;
+  justify-content: flex-end;
+  /* from the bottom up, so one or two lines never fade */
+  mask-image: linear-gradient(to top, #000 48px, transparent 76px);
+}
+.appear {
+  animation: appear 0.32s var(--ease-family) both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* The orb that goes where the work is (features/chat/WorkOrb.tsx). */
+.work-orb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 36px;
+  height: 36px;
+  z-index: 10;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+/* !important: `.orb` in index.css is outside the layers. */
+.work-orb[data-mood="wait"] .orb-swirl {
+  animation-duration: 6s !important;
+}
+.work-orb[data-mood="wait"] .orb-swirl-2 {
+  animation-duration: 9s !important;
+}
+.work-orb[data-mood="busy"] .orb-swirl {
+  animation-duration: 1.3s !important;
+}
+.work-orb[data-mood="busy"] .orb-swirl-2 {
+  animation-duration: 2.1s !important;
+}
+
+/* A menu grows out of its button, its rows one after the other, and leaves in half the time. */
+.menu-box {
+  --menu-from: -8px;
+  transform-origin: var(--menu-x, 50%) 0;
+}
+.menu-box[data-up] {
+  --menu-from: 8px;
+  transform-origin: var(--menu-x, 50%) 100%;
+}
+.menu-in {
+  animation: menu-in 0.3s var(--ease-family) backwards;
+}
+.menu-out {
+  pointer-events: none;
+  animation: menu-out 0.13s ease-in forwards;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--menu-from)) scale(0.92);
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--menu-from) * 0.6)) scale(0.97);
+  }
+}
+.menu-in .menu-row {
+  animation: row-in 0.34s var(--ease-family) calc(var(--row, 0) * 22ms) backwards;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--menu-from));
+  }
+}
+.menu-in :is(.menu-row, li):nth-child(2) {
+  --row: 1;
+}
+.menu-in :is(.menu-row, li):nth-child(3) {
+  --row: 2;
+}
+.menu-in :is(.menu-row, li):nth-child(4) {
+  --row: 3;
+}
+.menu-in :is(.menu-row, li):nth-child(5) {
+  --row: 4;
+}
+.menu-in :is(.menu-row, li):nth-child(6) {
+  --row: 5;
+}
+.menu-in :is(.menu-row, li):nth-child(7) {
+  --row: 6;
+}
+.menu-in :is(.menu-row, li):nth-child(8) {
+  --row: 7;
+}
+.menu-in :is(.menu-row, li):nth-child(n + 9) {
+  --row: 8;
+}
+
+/* A form's own list (<select>), drawn and moved like the menus. Where the web view can't do it
+   (Mac, for now) it stays the system's own. */
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  select::picker-icon {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-inline-start: auto;
+    border: solid var(--color-ink-muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.28s var(--ease-family);
+  }
+  select:open::picker-icon {
+    transform: translateY(1px) rotate(225deg);
+  }
+  select::picker(select) {
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    max-width: min(420px, 90vw);
+    max-height: 320px;
+    margin-block: 6px;
+    padding: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--color-border);
+    border-radius: 13px;
+    background: var(--color-surface);
+    color: var(--color-ink);
+    box-shadow: 0 12px 32px -10px rgb(20 18 12 / 0.35);
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+    transform-origin: 50% 0;
+    transition:
+      opacity 0.13s ease-in,
+      transform 0.13s ease-in,
+      overlay 0.13s allow-discrete,
+      display 0.13s allow-discrete;
+  }
+  select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+    transition-duration: 0.26s;
+    transition-timing-function: var(--ease-family);
+  }
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.94);
+    }
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 32px;
+    padding: 0 8px;
+    border-radius: 9px;
+    font-size: 13.5px;
+    background: transparent;
+    outline: none;
+    cursor: pointer;
+    transition: background-color 0.14s;
+  }
+  select option:is(:hover, :focus-visible) {
+    background: var(--color-surface-2);
+  }
+  select option:checked {
+    font-weight: 600;
+  }
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--color-accent);
+  }
+  select optgroup {
+    font-size: 12px;
+    color: var(--color-ink-muted);
+  }
+}
+
+/* One line of words changing in place: the old ones rise and blur away, the new rise in. */
+.swap {
+  display: grid;
+  min-width: 0;
+}
+.swap > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.swap > .in {
+  animation: swap-in 0.34s var(--ease-family);
+}
+.swap > .out {
+  animation: swap-out 0.24s ease-out forwards;
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+    filter: blur(5px);
+  }
+}
+@keyframes swap-out {
+  to {
+    opacity: 0;
+    transform: translateY(-70%);
+    filter: blur(5px);
+  }
+}
+
+.work-orb[hidden] {
+  display: none;
+}
+/* The logo of the model that wrote a reply. */
+.reply-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+.ask-spot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--color-pending);
+  background: color-mix(in oklch, var(--color-accent) 13%, transparent);
+}
+
+/* ── A file the model made ── */
+.file-card {
+  width: min(440px, 100%);
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--color-surface);
+}
+.file-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  font: 700 10px var(--font-mono);
+  color: #fff;
+  background: var(--badge);
+  transition:
+    background-color 0.3s,
+    color 0.3s;
+}
+.file-card[data-making="true"] .file-badge {
+  background: var(--color-surface-2);
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-in,
+  .menu-in .menu-row,
+  .menu-out,
+  .appear,
+  .swap > .in,
+  .swap > .out {
+    animation: none;
+  }
+  .swap > .out {
+    display: none;
+  }
+  .slide,
+  .turn,
+  .glide::before,
+  .send > svg,
+  .tap,
+  .send {
+    transition: none;
+  }
+}

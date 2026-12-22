@@ -138,7 +138,9 @@ export function GlobeBackdrop({ dark, size = 720, paused = false }: { dark: bool
       if (frame) cancelAnimationFrame(frame);
       globe?.destroy();
       // Its graphics memory goes now, not whenever the canvas happens to be collected.
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      // A second later: cobe's map may still be loading, and it needs the context when it lands.
+      const lose = gl?.getExtension("WEBGL_lose_context");
+      if (lose) window.setTimeout(() => lose.loseContext(), 1000);
       el.remove();
     };
   }, [dark, size]);

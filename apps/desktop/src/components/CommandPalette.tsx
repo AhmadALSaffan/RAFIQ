@@ -13,8 +13,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { listBookmarks, listChats, listDesigns, listIssues, listPrompts, listTasks, quietly, searchChats } from "../lib/api";
+import { listBookmarks, listIssues, listPrompts, quietly, searchChats } from "../lib/api";
 import type { Bookmark, ChatSearchResult, ChatSummary, DesignSummary, SavedPrompt, TaskSummary, TrackerIssue } from "../lib/types";
+import { useCell } from "../lib/cached";
+import { designsCell, inWorkspace, tasksCell } from "../lib/lists";
+import { chatsCell } from "../features/chat/chatStore";
 import { useCurrentWorkspaceId } from "../lib/workspace";
 import { fieldDir } from "../lib/bidi";
 import { timeAgo } from "../lib/time";
@@ -139,9 +142,13 @@ export function CommandPalette({
   const workspaceId = useCurrentWorkspaceId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
-  const [designs, setDesigns] = useState<DesignSummary[]>([]);
+  // The app's own lists: here at once, and asked for again each time the box opens.
+  const everyChat = useCell(chatsCell, { enabled: open }).data;
+  const everyTask = useCell(tasksCell, { enabled: open }).data;
+  const everyDesign = useCell(designsCell, { enabled: open }).data;
+  const chats = useMemo<ChatSummary[]>(() => (open && inWorkspace(everyChat, workspaceId)?.filter((c) => !c.archived_at)) || [], [open, everyChat, workspaceId]);
+  const tasks = useMemo<TaskSummary[]>(() => (open && inWorkspace(everyTask, workspaceId)) || [], [open, everyTask, workspaceId]);
+  const designs = useMemo<DesignSummary[]>(() => (open && inWorkspace(everyDesign, workspaceId)) || [], [open, everyDesign, workspaceId]);
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [issues, setIssues] = useState<TrackerIssue[]>([]);
@@ -156,13 +163,11 @@ export function CommandPalette({
     setQuery("");
     setActive(0);
     setFound([]);
-    listChats(workspaceId).then(setChats).catch(() => setChats([]));
-    listTasks(workspaceId).then(setTasks).catch(() => setTasks([]));
-    listDesigns(workspaceId).then(setDesigns).catch(() => setDesigns([]));
-    listPrompts().then(setPrompts).catch(() => setPrompts([]));
-    listBookmarks(workspaceId).then(setBookmarks).catch(() => setBookmarks([]));
+    // A list that doesn't come leaves the one from last time.
+    listPrompts().then(setPrompts).catch(() => undefined);
+    listBookmarks(workspaceId).then(setBookmarks).catch(() => undefined);
     // The trackers answer slower than the app; the box doesn't wait for them.
-    void quietly(() => listIssues("", 100).then(setIssues).catch(() => setIssues([])));
+    void quietly(() => listIssues("", 100).then(setIssues).catch(() => undefined));
   }, [open, workspaceId]);
 
   // Inside the messages, from two letters on — the newest query wins.
@@ -217,7 +222,7 @@ export function CommandPalette({
     const settings = t("الإعدادات");
     const sections: Item[] = [
       { id: "s-general", label: t("عام"), hint: settings, Icon: SettingsIcon, keywords: "general language layout theme storage", run: go("/settings") },
-      { id: "s-backup", label: t("نسخة احتياطية"), hint: settings, Icon: SettingsIcon, keywords: "backup restore export import zip", run: go("/settings") },
+      { id: "s-backup", label: t("نسخة احتياطية"), hint: settings, Icon: SettingsIcon, keywords: "backup restore export import zip", run: go("/settings?tab=files") },
       { id: "s-accounts", label: t("الحسابات"), hint: settings, Icon: SettingsIcon, keywords: "accounts sign in login copilot openrouter", run: go("/settings?tab=accounts") },
       { id: "s-agent", label: t("المهام والنماذج"), hint: settings, Icon: SettingsIcon, keywords: "tasks models parallel worktree helper", run: go("/settings?tab=agent") },
       { id: "s-permissions", label: t("الصلاحيات"), hint: settings, Icon: SettingsIcon, keywords: "permissions allow ask deny", run: go("/settings?tab=permissions") },

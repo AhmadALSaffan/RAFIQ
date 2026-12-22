@@ -8,7 +8,9 @@
  * away from under them.
  */
 
-/** Messages shown when a chat opens. */
+/** Messages drawn in the first frame of a chat that opens: enough to fill the screen. */
+export const FIRST = 6;
+/** Messages shown once it has opened. */
 export const WINDOW = 40;
 /** Messages added each time the reader nears the top. */
 export const PAGE = 40;
@@ -20,6 +22,11 @@ const JUMP_MARGIN = 10;
 /** The first message rendered when a chat of `count` messages opens. */
 export function firstStart(count: number): number {
   return Math.max(0, count - WINDOW);
+}
+
+/** The first message drawn before the rest of the window joins it. */
+export function openingStart(count: number): number {
+  return Math.max(0, count - FIRST);
 }
 
 /** The window after one more batch of older messages. */

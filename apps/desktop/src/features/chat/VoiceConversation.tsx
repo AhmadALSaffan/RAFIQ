@@ -1,65 +1,85 @@
 /**
  * The voice conversation: talk, Rafiq answers out loud, and it listens again — no typing,
  * no buttons in between. It listens until the user stops talking, sends what they said as
- * an ordinary message, reads the reply when it's done, and goes back to listening. The
- * whole conversation stays in the chat as text.
+ * an ordinary message, reads the reply sentence by sentence as it's written, and goes back to
+ * listening. The whole conversation stays in the chat as text.
  */
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { transcribe } from "../../lib/api";
 import { listenOnce } from "../../lib/voiceInput";
-import { speakReply, stopSpeaking } from "../../lib/speech";
+import { speakAsItComes, stopSpeaking } from "../../lib/speech";
 import { HeadphonesIcon, XIcon } from "../../components/Icons";
 import { easeOutExpo } from "../../lib/motion";
 import { t } from "../../i18n";
+import { textOf } from "./draft";
+import type { ChatSession } from "./session";
 
 type Phase = "listening" | "understanding" | "thinking" | "speaking";
 
-export function VoiceConversation({
-  streaming,
-  lastReply,
-  onSend,
-  onClose,
-}: {
-  streaming: boolean;
-  /** The newest reply in the chat (its id and text), to read once it's finished. */
-  lastReply: { id: string; text: string } | null;
-  onSend: (text: string) => void;
-  onClose: () => void;
-}) {
+export function VoiceConversation({ session, onClose }: { session: ChatSession; onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>("listening");
   const [error, setError] = useState<string | null>(null);
   const [level, setLevel] = useState(0);
-  // The reply that was newest when the message went out: the answer is the next one.
-  const before = useRef<string | null>(lastReply?.id ?? null);
   const listening = useRef<AbortController | null>(null);
   const alive = useRef(true);
 
   async function listen() {
+    if (!alive.current) return;
+    listening.current?.abort();
     setPhase("listening");
     const controller = new AbortController();
     listening.current = controller;
+    const mine = () => alive.current && !controller.signal.aborted;
     try {
       const recording = await listenOnce(controller.signal, setLevel);
-      if (!alive.current || controller.signal.aborted) return;
+      if (!mine()) return;
       if (!recording) return void listen();
       setPhase("understanding");
       const text = (await transcribe(recording)).trim();
-      if (!alive.current) return;
+      if (!mine()) return;
       if (!text) return void listen();
       setError(null);
-      before.current = lastReplyRef.current?.id ?? null;
-      setPhase("thinking");
-      onSend(text);
+      await answer(text);
+      if (mine()) void listen();
     } catch (e) {
-      if (!alive.current) return;
+      if (!mine()) return;
       setError(e instanceof DOMException && e.name === "NotAllowedError" ? t("ما قدرت أفتح المايك — تأكد إنه مسموح للتطبيق.") : e instanceof Error ? e.message : String(e));
     }
   }
 
-  const lastReplyRef = useRef(lastReply);
-  lastReplyRef.current = lastReply;
+  /** Sends what was said and reads the answer as it comes; resolves when both are over. */
+  async function answer(text: string) {
+    setPhase("thinking");
+    const known = new Set(session.get().messages.map((m) => m.id));
+    const voice = speakAsItComes(`voice-${session.uid}`);
+    let speaking = false;
+    const feed = (markdown: string, final: boolean) => {
+      if (!alive.current) return;
+      voice.feed(markdown, final);
+      if (!speaking && markdown.trim()) {
+        speaking = true;
+        setPhase("speaking");
+      }
+    };
+    const off = session.live.subscribe(() => {
+      const draft = session.live.get();
+      if (draft) feed(textOf(draft.parts), false);
+    });
+    try {
+      await session.send(text);
+      // A message sent while another reply ran waits its turn first.
+      while (alive.current && session.get().streaming) await new Promise((resolve) => window.setTimeout(resolve, 200));
+    } finally {
+      off();
+    }
+    const state = session.get();
+    const reply = state.messages.findLast((m) => m.role === "assistant" && !known.has(m.id));
+    feed(reply?.content ?? "", true);
+    if (state.error) setError(state.error.text);
+    await voice.finished;
+  }
 
   useEffect(() => {
     alive.current = true;
@@ -72,16 +92,6 @@ export function VoiceConversation({
     // Starts once, when the conversation opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // The answer has finished arriving: read it, then listen again.
-  useEffect(() => {
-    if (phase !== "thinking" || streaming || !lastReply || lastReply.id === before.current) return;
-    setPhase("speaking");
-    speakReply(`voice-${lastReply.id}`, lastReply.text)
-      .catch((e) => alive.current && setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => alive.current && void listen());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, streaming, lastReply]);
 
   const label = {
     listening: t("عم بسمعك… احكي"),
@@ -101,9 +111,9 @@ export function VoiceConversation({
       role="status"
       aria-live="polite"
     >
-      <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--color-surface-2)", color: "var(--color-accent)" }}>
+      <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px]" style={{ background: "var(--color-surface-2)", color: "var(--color-accent)" }}>
         <HeadphonesIcon className="h-4 w-4" />
-        {phase === "listening" && (
+        {phase === "listening" && !error && (
           <motion.span
             className="absolute inset-0 rounded-full"
             style={{ border: "2px solid var(--color-accent)" }}
@@ -114,7 +124,7 @@ export function VoiceConversation({
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium" style={{ color: "var(--color-ink)" }}>
-          {label}
+          {error && phase !== "speaking" ? t("وقفت المحادثة الصوتية") : label}
         </p>
         {error && (
           <p className="truncate text-xs" style={{ color: "var(--color-danger)" }} role="alert" title={error}>
@@ -131,9 +141,13 @@ export function VoiceConversation({
           {t("قاطعه")}
         </button>
       )}
-      {error && phase === "listening" && (
+      {/* Whatever step it stopped at, talking again starts it over. */}
+      {error && phase !== "speaking" && (
         <button
-          onClick={() => void listen()}
+          onClick={() => {
+            setError(null);
+            void listen();
+          }}
           className="rounded-md px-2 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
           style={{ color: "var(--color-ink-muted)" }}
         >

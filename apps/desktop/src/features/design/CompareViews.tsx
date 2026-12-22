@@ -121,7 +121,7 @@ export function VariantsView({
                 className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
               >
                 <header className="flex items-center gap-2 px-1">
-                  <span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold" style={{ background: "var(--color-surface)", color: "var(--color-ink)" }}>
+                  <span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold" style={{ background: "var(--color-surface)", color: "var(--color-ink)" }}>
                     {variants.indexOf(v) + 1}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold" dir="auto">
@@ -133,7 +133,7 @@ export function VariantsView({
                         initial={{ opacity: 0, scale: 0.4 }}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ type: "spring", visualDuration: 0.35, bounce: 0.4 }}
-                        className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                        className="flex shrink-0 items-center gap-1 rounded-[8px] px-2 py-0.5 text-[11px] font-semibold"
                         style={{ background: "var(--color-success)", color: "white" }}
                       >
                         <DrawnCheck className="h-3 w-3" />
@@ -147,7 +147,7 @@ export function VariantsView({
                       onClick={() => setLarge(v.key)}
                       aria-label={t("كبّرها")}
                       title={t("كبّرها")}
-                      className="rounded-full p-1.5 hover:bg-[var(--color-surface)]"
+                      className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface)]"
                       style={{ color: "var(--color-ink-muted)" }}
                     >
                       <MaximizeIcon className="h-3.5 w-3.5" />
@@ -251,7 +251,7 @@ export function BeforeAfter({
                 key={name}
                 type="button"
                 onClick={() => onDocument(name)}
-                className="rounded-full px-2.5 py-1 text-xs"
+                className="rounded-[8px] px-2.5 py-1 text-xs"
                 style={{ background: name === current ? "var(--color-surface-2)" : "transparent", color: name === current ? "var(--color-ink)" : "var(--color-ink-muted)" }}
                 dir="auto"
               >
@@ -317,7 +317,7 @@ export function BeforeAfter({
 function Tag({ side, children }: { side: "start" | "end"; children: React.ReactNode }) {
   return (
     <span
-      className="pointer-events-none absolute top-3 z-10 rounded-full px-2.5 py-1 text-[11px] font-semibold shadow"
+      className="pointer-events-none absolute top-3 z-10 rounded-[8px] px-2.5 py-1 text-[11px] font-semibold shadow"
       style={{ insetInlineStart: side === "start" ? 12 : undefined, insetInlineEnd: side === "end" ? 12 : undefined, background: "var(--color-surface)", color: "var(--color-ink)" }}
     >
       {children}
@@ -341,7 +341,7 @@ export function DesignReplyActions({ onUndo, onCompare }: { onUndo: () => Promis
             setBusy(false);
           }
         }}
-        className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-50"
+        className="flex items-center gap-1 rounded-[8px] px-2 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-50"
         style={{ color: "var(--color-ink-muted)" }}
         title={t("رجّع التصميم متل ما كان قبل هالرد")}
       >
@@ -351,7 +351,7 @@ export function DesignReplyActions({ onUndo, onCompare }: { onUndo: () => Promis
       <button
         type="button"
         onClick={onCompare}
-        className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
+        className="flex items-center gap-1 rounded-[8px] px-2 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
         style={{ color: "var(--color-ink-muted)" }}
         title={t("شوف التصميم قبل هالرد وبعده")}
       >

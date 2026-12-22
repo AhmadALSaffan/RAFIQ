@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rafiq_agent.api.deps import require_token
@@ -124,6 +124,7 @@ class DesignSummaryOut(BaseModel):
     has_preview: bool = False
     # an app board (its own list in the creative hub), not a site
     board: bool = False
+    workspace_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -539,10 +540,17 @@ async def init_questions(type: str = "site") -> list[dict[str, Any]]:  # noqa: A
 async def list_designs(
     workspace_id: str | None = None, session: AsyncSession = Depends(get_session)
 ) -> list[DesignSummaryOut]:
-    query = select(Design).order_by(Design.updated_at.desc())
+    # Whether there's something to preview is asked of the database: the pages themselves
+    # (about 100 KB a design) stay there.
+    has_html = func.coalesce(func.length(Design.preview_html), 0) > 0
+    has_files = func.coalesce(func.length(cast(Design.files, String)), 0) > len("null")
+    query = select(
+        Design.id, Design.title, Design.chat_id, Design.model_id, Design.working_dir, Design.status, Design.brief,
+        Design.workspace_id, Design.created_at, Design.updated_at, or_(has_html, has_files).label("has_preview"),
+    ).order_by(Design.updated_at.desc())
     if workspace_id:
         query = query.where(Design.workspace_id == workspace_id)
-    rows = (await session.execute(query)).scalars().all()
+    rows = (await session.execute(query)).all()
     return [
         DesignSummaryOut(
             id=d.id,
@@ -551,8 +559,9 @@ async def list_designs(
             model_id=d.model_id,
             working_dir=d.working_dir,
             status=d.status,
-            has_preview=bool(d.preview_html) or bool(d.files),
+            has_preview=bool(d.has_preview),
             board=is_board(d.brief),
+            workspace_id=d.workspace_id,
             created_at=d.created_at,
             updated_at=d.updated_at,
         )
@@ -577,6 +586,15 @@ async def create_design(body: DesignCreate, session: AsyncSession = Depends(get_
         web_search=body.web_search,
     )
     return _out(design)
+
+
+@router.get("/designs/{design_id}/preview")
+async def design_preview(design_id: str, session: AsyncSession = Depends(get_session)) -> dict[str, str | None]:
+    """The page a design opens on, alone: what its card in the list draws."""
+    row = (await session.execute(select(Design.preview_html).where(Design.id == design_id))).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="design not found")
+    return {"html": row[0]}
 
 
 @router.get("/designs/{design_id}", response_model=DesignOut)

@@ -73,7 +73,8 @@ def _binary() -> Path | None:
 async def _tags() -> list[str] | None:
     """The models Ollama has, or None when it isn't answering."""
     try:
-        async with httpx.AsyncClient(timeout=2.5) as client:
+        # Windows retries a closed port for two seconds; a server on this computer connects at once.
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=0.4)) as client:
             response = await client.get(f"{OLLAMA}/api/tags")
             response.raise_for_status()
             return [m.get("name", "") for m in response.json().get("models", [])]

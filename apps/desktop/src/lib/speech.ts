@@ -196,3 +196,123 @@ export async function speakReply(id: string, markdown: string): Promise<void> {
   const settings = await getSettings().catch(() => null);
   await speak(id, markdown, settings?.speak_provider ?? "system", settings?.speak_voice);
 }
+
+/** How far into a reply that's still being written it can be read: the end of its last whole
+ *  sentence or line after `from`, never inside code. Everything, once it's `final`. */
+export function readyUntil(markdown: string, from: number, final: boolean): number {
+  if (final) return markdown.length;
+  let end = from;
+  let fenced = false;
+  for (let i = 0; i < markdown.length; i++) {
+    if (markdown.startsWith("```", i)) {
+      fenced = !fenced;
+      i += 2;
+      continue;
+    }
+    if (fenced || i < from) continue;
+    const c = markdown[i];
+    if (c === "\n" || ((c === "." || c === "!" || c === "?" || c === ARABIC_QUESTION) && /\s/.test(markdown[i + 1] ?? ""))) end = i + 1;
+  }
+  return end;
+}
+
+/**
+ * Reads a reply out loud while it's still being written: `feed` it the text so far, and each
+ * sentence is said as soon as it's whole. `finished` resolves when the last one has been said
+ * (or the reading is stopped), and rejects with a reason the user can act on.
+ */
+export function speakAsItComes(id: string): { feed: (markdown: string, final: boolean) => void; finished: Promise<void> } {
+  stopSpeaking();
+  const queue: string[] = [];
+  const controller = new AbortController();
+  let taken = 0;
+  let said = 0;
+  let over = false;
+  let stopped = false;
+  let audio: HTMLAudioElement | null = null;
+  let wake = () => {};
+  const settings = getSettings().catch(() => null);
+
+  const stop = () => {
+    stopped = true;
+    controller.abort();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    audio?.pause();
+    wake();
+  };
+  stopCurrent = stop;
+  setCurrent(id);
+
+  type Ready = { run: () => Promise<void> };
+  /** Everything a sentence needs before it can be heard; the next one is fetched while this one plays. */
+  const prepare = async (text: string): Promise<Ready> => {
+    const chosen = await settings;
+    const system = (chosen?.speak_provider ?? "system") === "system";
+    const voice = system ? await windowsVoiceFor(text, chosen?.speak_voice) : null;
+    if (voice) return { run: () => speakWithWindows(text, voice, () => stopped) };
+    const blob = await speakText(text, controller.signal, system);
+    return {
+      run: async () => {
+        const url = URL.createObjectURL(blob);
+        audio = new Audio(url);
+        try {
+          await new Promise<void>((resolve, reject) => {
+            audio!.onended = () => resolve();
+            audio!.onpause = () => resolve();
+            audio!.onerror = () => reject(new Error(t("ما قدرت أشغّل الصوت.")));
+            void audio!.play().catch(reject);
+          });
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      },
+    };
+  };
+
+  const finished = (async () => {
+    let ahead: Promise<Ready> | null = null;
+    try {
+      while (!stopped) {
+        const now: Promise<Ready> | null = ahead ?? (queue.length ? prepare(queue.shift()!) : null);
+        ahead = null;
+        if (!now) {
+          if (over) return;
+          await new Promise<void>((resolve) => (wake = resolve));
+          continue;
+        }
+        const ready = await now;
+        if (stopped) return;
+        if (queue.length) {
+          ahead = prepare(queue.shift()!);
+          ahead.catch(() => undefined); // its failure is met on its own turn
+        }
+        await ready.run();
+      }
+    } catch (e) {
+      if (!stopped) throw e;
+    } finally {
+      if (stopCurrent === stop) {
+        stopCurrent = null;
+        setCurrent(null);
+      }
+    }
+  })();
+
+  return {
+    finished,
+    feed(markdown, final) {
+      if (over || stopped) return;
+      const end = readyUntil(markdown, taken, final);
+      if (end > taken) {
+        const text = speakable(markdown.slice(taken, end));
+        taken = end;
+        if (text && said < MAX_SPOKEN) {
+          said += text.length;
+          queue.push(...chunks(text));
+        }
+      }
+      if (final) over = true;
+      wake();
+    },
+  };
+}

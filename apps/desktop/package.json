@@ -1,7 +1,7 @@
 {
   "name": "rafiq-desktop",
   "private": true,
-  "version": "0.5.22",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -53,6 +53,7 @@
     "@tauri-apps/plugin-process": "^2.3.1",
     "@tauri-apps/plugin-updater": "^2.11.0",
     "cobe": "0.6.4",
+    "katex": "^0.19.1",
     "lottie-web": "5.13.0",
     "mediabunny": "1.61.3",
     "motion": "^13.2.0",
@@ -61,7 +62,9 @@
     "react-markdown": "^10.1.0",
     "react-peeps": "0.1.10",
     "react-router-dom": "^7.1.1",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "simple-icons": "^16.30.0",
     "three": "0.186.1"
   },

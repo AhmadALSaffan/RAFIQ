@@ -238,13 +238,23 @@ export class MotionEngine {
       // three.js loads only for a scene that has 3D in it
       if (!this.three) {
         const mod = await import("./three/player");
-        this.three = mod.threePlayer();
+        this.three = mod.threePlayer({ preview: this.options.preview });
+        this.three.setLive(this.playing);
       }
       this.missingAssets.push(...(await this.three.load(this.scene, kit, this.loader)));
       this.resources.three = this.three.draw;
     }
     this.prepared = prepare(this.scene, kit, measureText);
     this.resources.unit = this.prepared.unit;
+  }
+
+  private playing = false;
+
+  /** Playing: 3D frames come fast (no supersampling or motion-blur samples); paused, a frame
+   *  gets the scene's full quality. */
+  set live(on: boolean) {
+    this.playing = on;
+    this.three?.setLive(on);
   }
 
   dispose(): void {

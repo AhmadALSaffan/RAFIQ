@@ -5,8 +5,8 @@ export function DiffView({ diff, maxHeight = "28rem" }: { diff: string; maxHeigh
   const lines = useMemo(() => diff.split("\n").slice(0, 4000), [diff]);
   return (
     <pre
-      className="overflow-auto rounded-lg border p-3 font-mono text-[11px] leading-5"
-      style={{ maxHeight, borderColor: "var(--color-border)", background: "var(--color-bg)" }}
+      className="overflow-auto rounded-[10px] p-3 font-mono text-[11px] leading-5"
+      style={{ maxHeight, background: "var(--color-surface-2)" }}
       dir="ltr"
     >
       {lines.map((line, i) => {

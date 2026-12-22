@@ -26,7 +26,7 @@ export const CAPABILITY_LABEL: Record<IntegrationCapability, string> = {
 export function CapabilityTable({ providers }: { providers: IntegrationProvider[] }) {
   const caps = Object.keys(CAPABILITY_LABEL) as IntegrationCapability[];
   return (
-    <div className="overflow-x-auto rounded-2xl" style={{ background: "var(--color-surface)" }}>
+    <div className="overflow-x-auto">
       <table className="w-full text-xs">
         <thead>
           <tr>

@@ -3,8 +3,7 @@
 import { useState } from "react";
 import type { AppSettings } from "../../lib/types";
 import { makeRadioEpisode, refreshSuggestions } from "../../lib/api";
-import { Card, Hint, Section, ToggleRow } from "./controls";
-import { Button } from "../../components/ui";
+import { Row, Section, ToggleRow } from "./controls";
 import { fieldDir } from "../../lib/bidi";
 import { radioError } from "../ambient/RadioCard";
 import { t } from "../../i18n";
@@ -39,35 +38,40 @@ export function AmbientSettings({ settings, persist }: { settings: AppSettings; 
         onChange={(on) => persist({ ...settings, radio_enabled: on })}
       />
       {radio && (
-        <Card>
-          <div className="flex flex-wrap items-end gap-4">
-            <label className="flex flex-col gap-1 text-sm">
-              {t("الساعة")}
-              <input type="time" value={settings.radio_time ?? "08:00"} onChange={(e) => persist({ ...settings, radio_time: e.target.value })} className="input w-32" dir="ltr" />
-            </label>
-            <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm">
-              {t("مواضيع الأخبار (اختياري)")}
-              <input
-                value={topics}
-                onChange={(e) => setTopics(e.target.value)}
-                onBlur={() => persist({ ...settings, radio_topics: topics.trim() || null })}
-                maxLength={200}
-                className="input"
-                dir={fieldDir(topics)}
-                placeholder={t("مثلاً: الذكاء الاصطناعي، التجارة الإلكترونية")}
-              />
-            </label>
-            <Button variant="ghost" onClick={() => void makeNow()} disabled={making}>
+        <>
+          <Row label={t("الساعة")}>
+            <input type="time" value={settings.radio_time ?? "08:00"} onChange={(e) => persist({ ...settings, radio_time: e.target.value })} aria-label={t("الساعة")} className="input w-32" dir="ltr" />
+          </Row>
+          <Row
+            label={t("مواضيع الأخبار (اختياري)")}
+            hint={t("الأخبار بدها خدمة بحث من إعدادات الويب. كتابة الحلقة بتكلّف طلب واحد للنموذج كل يوم، والصوت بينحسب بس لما تسمعها.")}
+            below={
+              <>
+                <div className="set-field">
+                  <input
+                    value={topics}
+                    onChange={(e) => setTopics(e.target.value)}
+                    onBlur={() => persist({ ...settings, radio_topics: topics.trim() || null })}
+                    maxLength={200}
+                    aria-label={t("مواضيع الأخبار (اختياري)")}
+                    className="input"
+                    dir={fieldDir(topics)}
+                    placeholder={t("مثلاً: الذكاء الاصطناعي، التجارة الإلكترونية")}
+                  />
+                </div>
+                {madeNote && (
+                  <p className="set-note mt-1" role="status">
+                    {madeNote}
+                  </p>
+                )}
+              </>
+            }
+          >
+            <button type="button" className="tap tap-text tap-field" onClick={() => void makeNow()} disabled={making}>
               {making ? t("عم يكتب الحلقة…") : t("جرّبها هلأ")}
-            </Button>
-          </div>
-          <Hint>{t("الأخبار بدها خدمة بحث من إعدادات الويب. كتابة الحلقة بتكلّف طلب واحد للنموذج كل يوم، والصوت بينحسب بس لما تسمعها.")}</Hint>
-          {madeNote && (
-            <p className="mt-2 text-xs" role="status">
-              {madeNote}
-            </p>
-          )}
-        </Card>
+            </button>
+          </Row>
+        </>
       )}
       <ToggleRow
         label={t("خلّي رفيق يلاحظ اللي بتكرره")}

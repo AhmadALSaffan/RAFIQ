@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from sqlalchemy import select
 from rafiq_agent.i18n import tr
 from rafiq_agent.storage.db import SessionLocal
 from rafiq_agent.storage.models import Task, TaskEvent
+
+logger = logging.getLogger(__name__)
 
 MAX_PARALLEL = 100
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -87,6 +90,7 @@ class TaskManager:
         self._scheduler: asyncio.Task | None = None
         self._subscribers: dict[str, set[WebSocket]] = {}
         self._pending_permissions: dict[str, asyncio.Future[str]] = {}
+        self._listeners: list[Callable[[str, dict[str, Any]], None]] = []
         self._pending_by_task: dict[str, set[str]] = {}
 
     # ---- scheduling ----------------------------------------------------------------------
@@ -247,7 +251,16 @@ class TaskManager:
     def unsubscribe(self, task_id: str, ws: WebSocket) -> None:
         self._subscribers.get(task_id, set()).discard(ws)
 
+    def add_listener(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
+        """Hears every live update, like a WebSocket subscriber. It must not block."""
+        self._listeners.append(listener)
+
     async def _broadcast(self, task_id: str, message: dict[str, Any]) -> None:
+        for listener in self._listeners:
+            try:
+                listener(task_id, message)
+            except Exception:
+                logger.exception("a task listener failed")
         for ws in list(self._subscribers.get(task_id, set())):
             try:
                 await ws.send_text(json.dumps(message, ensure_ascii=False, default=str))

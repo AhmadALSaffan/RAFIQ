@@ -1294,7 +1294,8 @@
             "holographic",
             "toon",
             "wire",
-            "glow"
+            "glow",
+            "foil"
           ]
         },
         {
@@ -1316,7 +1317,8 @@
                 "holographic",
                 "toon",
                 "wire",
-                "glow"
+                "glow",
+                "foil"
               ]
             },
             "color": {
@@ -1400,6 +1402,21 @@
               "type": "number",
               "minimum": 0,
               "maximum": 20
+            },
+            "alphaMap": {
+              "type": "string",
+              "description": "A greyscale image asset: white shows, black is see-through (a cloud layer over a planet, a decal)."
+            },
+            "repeat": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 500
+              },
+              "minItems": 1,
+              "maxItems": 2,
+              "description": "tile the maps (u, v)"
             }
           }
         }
@@ -2004,6 +2021,31 @@
           "minimum": 0,
           "maximum": 200,
           "description": "A cylinder's or cone's top radius (a frustum)."
+        },
+        "rings": {
+          "description": "A sphere's planetary rings (Saturn-like by default); sizes in planet radii.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "inner": {
+                  "type": "number",
+                  "minimum": 1
+                },
+                "outer": {
+                  "type": "number",
+                  "minimum": 1
+                },
+                "color": {
+                  "$ref": "#/$defs/color"
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -2040,6 +2082,7 @@
           "$ref": "#/$defs/paint"
         },
         "environment": {
+          "description": "Light and reflections around the scene. A preset, or an object: preset, intensity, rotation (deg), map (a 360° equirectangular image asset: lights, reflects and by default shows behind the scene), background (show the map / sky behind), blur 0–1 (of that backdrop), sun [elevation, azimuth] and turbidity 1–10 for \"sky\" (a physical daylight sky).",
           "anyOf": [
             {
               "enum": [
@@ -2048,14 +2091,12 @@
                 "sunset",
                 "night",
                 "dawn",
+                "sky",
                 "none"
               ]
             },
             {
               "type": "object",
-              "required": [
-                "preset"
-              ],
               "additionalProperties": false,
               "properties": {
                 "preset": {
@@ -2065,6 +2106,7 @@
                     "sunset",
                     "night",
                     "dawn",
+                    "sky",
                     "none"
                   ]
                 },
@@ -2075,6 +2117,64 @@
                 },
                 "rotation": {
                   "type": "number"
+                },
+                "map": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "background": {
+                  "type": "boolean"
+                },
+                "blur": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "tilt": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                },
+                "boost": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 8
+                },
+                "sun": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "turbidity": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 10
+                },
+                "ground": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 500
+                        },
+                        "radius": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 2000
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -2236,6 +2336,12 @@
               "minimum": 0,
               "maximum": 3
             },
+            "bloomThreshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "Linear brightness above which things glow (1 = white). Lower = more glows."
+            },
             "vignette": {
               "type": "number",
               "minimum": 0,
@@ -2245,8 +2351,119 @@
               "type": "number",
               "minimum": 0,
               "maximum": 1
+            },
+            "ao": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Ambient occlusion (contact shadows). Default 0.45 at high/ultra; 0 turns it off."
+            },
+            "aoRadius": {
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 10
+            },
+            "dof": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "focus": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ],
+                  "description": "An object's id, or a distance from the camera. Default: the camera's target."
+                },
+                "amount": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "motionBlur": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Shutter as a share of a frame (0.5 = film's 180° shutter)."
+            },
+            "grade": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "look": {
+                  "enum": [
+                    "natural",
+                    "cinematic",
+                    "teal-orange",
+                    "warm-film",
+                    "cool-night",
+                    "bleach-bypass",
+                    "documentary"
+                  ]
+                },
+                "contrast": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 2
+                },
+                "saturation": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "warmth": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "tint": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "lift": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.3
+                },
+                "gain": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 1.5
+                }
+              }
+            },
+            "chroma": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Lens colour fringing toward the edges."
             }
           }
+        },
+        "tone": {
+          "description": "How highlights roll off: aces (default, punchy), agx (natural film-like, best for photoreal), neutral, filmic, none.",
+          "enum": [
+            "aces",
+            "agx",
+            "neutral",
+            "filmic",
+            "none"
+          ]
+        },
+        "quality": {
+          "description": "standard (default: the plain, fast render) · high (the camera-like finish: ambient occlusion, HDR bloom, depth of field, grading, motion blur — use it for anything meant to look real) · ultra (+ 2× supersampling, 12 motion-blur samples, 4K shadows, for a hero shot). Playback stays fast; exports and frame checks get the full quality.",
+          "enum": [
+            "standard",
+            "high",
+            "ultra"
+          ]
         }
       }
     },

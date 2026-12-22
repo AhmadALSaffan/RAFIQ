@@ -305,9 +305,14 @@ or one axis: `rotation.y`), `opacity, color, glow, morph, trim`.
 amount, ease, at, duration}, or `keyframes` {position, target, fov}. **Lights:** `key,
 fill, rim, ambient, point, spot, hemisphere` (color, intensity, position, shadow) — none
 given = a key, a rim in brand.primary, a fill and ambient. **environment:** `studio, city,
-sunset, night, dawn, none` (reflections; chrome and glass need one). **fog**, **background**
-(a paint behind the 3D, inside the layer's box), **exposure**, **post** {bloom 0–3,
-vignette, grain}.
+sunset, night, dawn, sky, none` (reflections; chrome and glass need one), or {preset,
+intensity, rotation, `map` (a 360° panorama asset: light + backdrop), background, blur,
+sun [elevation, azimuth]}. **fog**, **background** (a paint behind the 3D, inside the
+layer's box), **exposure**, **tone** `aces|agx|neutral|filmic`, **quality**
+`standard|high|ultra`, **post** {bloom 0–3, bloomThreshold, vignette, grain, ao 0–1, dof
+{focus, amount}, motionBlur 0–1, grade {look, contrast, saturation, warmth, tint, lift,
+gain}, chroma}. Materials add `foil`; material maps add `alphaMap`; a `sphere` takes
+`atmosphere`. Real machines: `motion_fetch_model` (NASA's catalogue). Photoreal: GUIDE-3D.md «Photoreal».
 
 Limits: 100k particles a scene, 10k instances an object. 3D can't go to Lottie (MP4 only).
 Look at it with `motion_render_frames` — a 3D scene's mistakes (too dark, cut off, the

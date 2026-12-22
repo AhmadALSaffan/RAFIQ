@@ -233,7 +233,8 @@ class RichRepl(Repl):
             ("class:toolbar.mode", f"  ⏵⏵ {self.v(self.mode_label())}"),
             ("class:toolbar.dim", f"  ({self.text['mode_hint']})"),
             ("class:toolbar.dim", "  ·  "),
-            ("bold", self.model["name"]),
+            # A model's name can be Arabic: it's laid out like every other line.
+            ("bold", self.v(self.model["name"])),
             ("class:toolbar.dim", f"  ·  {self.v(name, False)}  ·  {self.v(agent)}"),
         ])
 
@@ -268,7 +269,7 @@ class RichRepl(Repl):
         if self.version:
             name.append(f"  {self.version}", style="dim")
         model = Text()
-        model.append(self.model["name"], style=f"bold {ORANGE}")
+        model.append(self.v(self.model["name"]), style=f"bold {ORANGE}")
         model.append("  ·  " + self.v(agent), style="dim")
         info = Group(
             half_blocks(MARK),

@@ -10,8 +10,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Button } from "../../components/ui";
 import { DownloadIcon, RefreshIcon, SpinnerIcon } from "../../components/Icons";
+import { Segments } from "../../components/Segments";
 import { Markdown } from "../../components/Markdown";
 import { getSettings, updateSettings } from "../../lib/api";
 import { easeOutExpo } from "../../lib/motion";
@@ -41,28 +41,9 @@ function ChannelChoice({ value, onChange, disabled }: { value: Channel; onChange
     { id: "beta", label: t("تجريبية (beta)") },
   ];
   return (
-    <div role="radiogroup" aria-label={t("قناة التحديث")} className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--color-border)" }}>
-      {options.map((o) => {
-        const on = value === o.id;
-        return (
-          <button
-            key={o.id}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onChange(o.id)}
-            className="rounded-md px-3 py-1 text-xs transition-colors"
-            style={{
-              background: on ? "var(--color-ink)" : "transparent",
-              color: on ? "var(--color-bg)" : "var(--color-ink-muted)",
-            }}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+    <fieldset disabled={disabled} className="w-60 shrink-0">
+      <Segments label={t("قناة التحديث")} options={options} value={value} onChange={onChange} />
+    </fieldset>
   );
 }
 
@@ -144,10 +125,10 @@ export function UpdateCard() {
   const notes = state.status === "found" || state.status === "downloading" || state.status === "ready" ? state.update.notes : null;
 
   return (
-    <div className="rounded-2xl px-4 py-3" style={{ background: "var(--color-surface)" }}>
+    <div className="mb-4 border-b pb-3" style={{ borderColor: "var(--color-border)" }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium">{t("التحديثات")}</p>
+          <p className="set-name">{t("التحديثات")}</p>
           <AnimatePresence mode="wait" initial={false}>
             <motion.p
               key={state.status}
@@ -155,7 +136,7 @@ export function UpdateCard() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.2, ease: easeOutExpo }}
-              className="mt-0.5 text-xs"
+              className="text-[13px]"
               style={{ color: state.status === "error" ? "var(--color-danger)" : "var(--color-ink-muted)" }}
             >
               {state.status === "idle" && t("شوف إذا في نسخة أجدد.")}
@@ -172,53 +153,53 @@ export function UpdateCard() {
 
         <div className="flex flex-wrap items-center gap-2">
           {state.status === "found" && (
-            <Button onClick={install}>
+            <button type="button" className="tap tap-text tap-go" onClick={install}>
               <DownloadIcon className="h-4 w-4" />
               {t("نزّل وثبّت")}
-            </Button>
+            </button>
           )}
           {state.status === "downloading" && (
-            <Button disabled>
+            <button type="button" className="tap tap-text" disabled>
               <SpinnerIcon className="h-4 w-4" />
               {t("عم بنزّل…")}
-            </Button>
+            </button>
           )}
-          {state.status === "ready" && <Button onClick={restart}>{t("أعد التشغيل")}</Button>}
+          {state.status === "ready" && <button type="button" className="tap tap-text tap-go" onClick={restart}>{t("أعد التشغيل")}</button>}
           {(state.status === "idle" || state.status === "current" || state.status === "error") && (
-            <Button variant="ghost" onClick={() => check(channel)}>
+            <button type="button" className="tap tap-text tap-field" onClick={() => check(channel)}>
               <RefreshIcon className="h-4 w-4" />
               {t("افحص")}
-            </Button>
+            </button>
           )}
           {state.status === "checking" && (
-            <Button variant="ghost" disabled>
+            <button type="button" className="tap tap-text" disabled>
               <SpinnerIcon className="h-4 w-4" />
               {t("افحص")}
-            </Button>
+            </button>
           )}
         </div>
       </div>
 
       {/* What's in it, before anything is installed. */}
       {notes && (
-        <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--color-border)" }}>
+        <div className="mt-2">
           <button
             type="button"
             onClick={() => setNotesOpen((open) => !open)}
             aria-expanded={notesOpen}
-            className="text-xs font-medium underline-offset-4 hover:underline"
+            className="tap tap-m tap-text -ms-2"
           >
             {notesOpen ? t("خبّي شو الجديد") : t("شو الجديد بهالنسخة؟")}
           </button>
           {notesOpen && (
-            <div className="mt-2 max-h-72 overflow-y-auto rounded-lg px-3 py-2 text-sm" style={{ background: "var(--color-bg)" }} tabIndex={0} role="region" aria-label={t("ملاحظات الإصدار")}>
+            <div className="mt-2 max-h-72 overflow-y-auto rounded-[10px] px-3 py-2 text-sm" style={{ background: "var(--color-surface-2)" }} tabIndex={0} role="region" aria-label={t("ملاحظات الإصدار")}>
               <Markdown text={notes} />
             </div>
           )}
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--color-border)" }}>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
           {channel === "beta"
             ? t("بتوصلك النسخ التجريبية أول بأول، وفيها ميزات جديدة قبل الكل — وممكن يكون فيها غلطات.")

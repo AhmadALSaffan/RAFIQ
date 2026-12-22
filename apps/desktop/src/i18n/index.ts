@@ -12,9 +12,6 @@
  * `t()` or is missing from a dictionary.
  */
 
-import { en } from "./en";
-import { ru } from "./ru";
-
 export type Locale = "ar" | "en" | "ru";
 export type Plural = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 export type Dictionary = Record<string, string | Plural>;
@@ -25,7 +22,12 @@ export const LOCALES: { id: Locale; name: string; dir: "rtl" | "ltr" }[] = [
   { id: "ru", name: "Русский", dir: "ltr" },
 ];
 
-const DICTIONARIES: Record<Exclude<Locale, "ar">, Dictionary> = { en, ru };
+// Only the language in use is loaded: the two together weigh as much as half the app.
+const LOADERS: Record<Exclude<Locale, "ar">, () => Promise<Dictionary>> = {
+  en: () => import("./en").then((m) => m.en),
+  ru: () => import("./ru").then((m) => m.ru),
+};
+let words: Dictionary = {};
 const STORAGE_KEY = "rafiq-locale";
 
 function readLocale(): Locale {
@@ -51,6 +53,11 @@ export function direction(l: Locale = current): "rtl" | "ltr" {
 /** The BCP 47 tag for Intl formatters (dates, relative times, plurals). */
 export function intlLocale(): string {
   return current;
+}
+
+/** Has to finish before any module that calls `t()` loads (see main.tsx). */
+export async function loadLanguage(): Promise<void> {
+  if (current !== "ar") words = await LOADERS[current]();
 }
 
 /** Applies the language to the document before the first paint (and to the window title). */
@@ -93,12 +100,7 @@ function pickPlural(entry: Plural, vars?: Record<string, string | number>): stri
 /** Translates Arabic source text into the current language. */
 export function t(key: string, vars?: Record<string, string | number>): string {
   if (current === "ar") return fill(key, vars);
-  const entry = DICTIONARIES[current][key];
+  const entry = words[key];
   if (entry === undefined) return fill(key, vars);
   return fill(typeof entry === "string" ? entry : pickPlural(entry, vars), vars);
-}
-
-/** Direct lookup for tests and tooling. */
-export function dictionary(l: Exclude<Locale, "ar">): Dictionary {
-  return DICTIONARIES[l];
 }

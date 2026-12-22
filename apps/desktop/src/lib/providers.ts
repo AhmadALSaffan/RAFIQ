@@ -39,6 +39,8 @@ export interface ProviderMeta {
   account?: boolean;
   /** Works with a key *or* a connected account — the user picks. */
   accountOptional?: boolean;
+  /** A subscription that needs nothing typed here. */
+  plan?: boolean;
   /** Experimental integration: hidden until the user connects an account for it. */
   experimental?: boolean;
 }

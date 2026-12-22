@@ -1,0 +1,462 @@
+/* Home: one box that starts anything, and the latest of what it starts. */
+
+.home {
+  max-width: 1068px;
+  margin-inline: auto;
+  padding: clamp(20px, 6vh, 64px) 24px 48px;
+}
+.home-title {
+  font-size: clamp(28px, 3.7vw, 42px);
+  font-weight: 800;
+  line-height: 1.28;
+}
+.home-top {
+  position: relative;
+  container-type: inline-size;
+}
+.home-top > .kinds {
+  margin-top: 18px;
+}
+
+/* Who's behind the box. The scene ends where the box begins, so they stand behind it. */
+.home-scene {
+  position: absolute;
+  bottom: 0;
+  inset-inline-end: 12px;
+  display: none;
+  width: 270px;
+  height: 214px;
+  overflow: hidden;
+}
+/* The smallest window has room for a smaller one beside the tabs. */
+@container (min-width: 740px) {
+  .home-scene {
+    display: block;
+    zoom: 0.8;
+  }
+}
+@container (min-width: 900px) {
+  .home-scene {
+    zoom: 1;
+  }
+}
+/* They look at the page: the drawings face right, which in English is away from it. */
+[dir="ltr"] .home-scene {
+  transform: scaleX(-1);
+}
+/* The sun in dots, like the clock's figures. */
+.home-sun {
+  position: absolute;
+  bottom: -52px;
+  left: 45px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: linear-gradient(#f4b26f, var(--color-accent) 60%);
+  mask: radial-gradient(circle, #000 3.6px, transparent 4.1px) center / 10px 10px;
+}
+.home-scene[data-night="true"] > .home-sun {
+  background: linear-gradient(color-mix(in oklch, var(--color-ink) 42%, transparent), color-mix(in oklch, var(--color-ink) 24%, transparent));
+}
+.home-scene > i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+.home-person {
+  position: absolute;
+  bottom: -2px;
+  left: 37px;
+  width: 196px;
+  height: 196px;
+}
+/* A bun or a hat may stand above the drawing's frame. */
+.home-person svg {
+  overflow: visible;
+}
+.home-lean {
+  transform-origin: 50% 100%;
+  transition: transform 0.45s var(--ease-family);
+}
+.home-lean[data-writing="true"] {
+  transform: rotate(3.5deg) translateY(4px);
+}
+
+.home-cols {
+  display: grid;
+  gap: 32px 28px;
+  margin-top: 30px;
+}
+.home-side {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+@container (min-width: 560px) {
+  .home-side {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@container (min-width: 860px) {
+  .home-cols {
+    grid-template-columns: minmax(0, 1fr) 272px;
+  }
+  .home-side {
+    grid-template-columns: 1fr;
+  }
+}
+.home-today {
+  position: relative;
+  min-height: 176px;
+  padding: 20px;
+  overflow: hidden;
+  text-align: start;
+  border-radius: 16px;
+  background: var(--color-inverse);
+  color: var(--color-on-inverse);
+}
+/* On the inverse block the drawing takes the other theme's ink and paper. */
+.home-today .people {
+  color: #f2f2ef;
+  --people-paper: #33332f;
+}
+[data-theme="dark"] .home-today .people {
+  color: #121212;
+  --people-paper: #ffffff;
+}
+.home-today-person {
+  position: absolute;
+  bottom: -2px;
+  inset-inline-end: -6px;
+  transition: transform 0.4s var(--ease-family);
+}
+[dir="ltr"] .home-today-person > svg {
+  transform: scaleX(-1);
+}
+.home-today:hover .home-today-person {
+  transform: translateY(-6px);
+}
+
+/* The kinds, standing on the box: the chosen one is a part of it. */
+.kinds {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kinds::-webkit-scrollbar {
+  display: none;
+}
+.kinds-mark {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--w, 0);
+  height: 100%;
+  transform: translateX(var(--x, 0));
+  border: 1px solid var(--color-border);
+  border-bottom-color: var(--color-surface);
+  border-radius: 13px 13px 0 0;
+  background: var(--color-surface);
+}
+.kinds-mark[data-moving="true"] {
+  transition:
+    transform 0.34s var(--ease-family),
+    width 0.34s var(--ease-family);
+}
+.kinds > button {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding-inline: 15px;
+  font-size: 14px;
+  white-space: nowrap;
+  border-radius: 13px 13px 0 0;
+  color: var(--color-ink-muted);
+  transition: color 0.18s;
+}
+.kinds > button > svg {
+  width: 17px;
+  height: 17px;
+}
+.kinds > button:hover,
+.kinds > button[aria-selected="true"] {
+  color: var(--color-ink);
+}
+.kinds > button[aria-selected="true"] {
+  font-weight: 600;
+}
+.kinds > button[aria-selected="true"] > svg {
+  color: var(--color-accent);
+}
+.kinds > button:focus-visible {
+  outline-offset: -3px;
+}
+.home-box {
+  position: relative;
+  z-index: 1;
+  margin-top: -1px;
+}
+.home-box[data-first="true"] {
+  border-start-start-radius: 0;
+}
+.home-box:focus-within {
+  border-color: var(--color-border);
+}
+
+/* What's picked for the kind, beside the model; on a line of its own when there's no room. */
+.home-choices {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-inline-start: 4px;
+}
+.home-choices > .seg {
+  flex: none;
+}
+.home-choices > .seg > button {
+  padding-inline: 9px;
+}
+.home-choices :is(input, select) {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-surface-2);
+  font-size: 12.5px;
+  color: var(--color-ink);
+}
+@container (max-width: 600px) {
+  .home-box .msg-tools:has(.home-choices) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .home-choices {
+    order: -1;
+    flex: 1 0 100%;
+    margin-inline-start: 0;
+  }
+}
+
+/* ── The latest of the kind ── */
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 20px 14px;
+}
+.home-tile {
+  position: relative;
+  min-width: 0;
+  animation: tile-in 0.45s var(--ease-family) calc(var(--i, 0) * 35ms) backwards;
+}
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.home-tile > button:first-child {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border-radius: 14px;
+}
+.tile-pic {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--color-surface);
+  transition: transform 0.35s var(--ease-family);
+}
+.home-tile:hover .tile-pic {
+  transform: translateY(-3px);
+}
+.tile-name {
+  /* Beside the picture's start, whatever language the name is in. */
+  text-align: -webkit-match-parent;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.tile-sub {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+/* An app's page is a phone's: drawn as one, standing in the middle. */
+.phone-face {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: 34%;
+  height: 100%;
+  overflow: hidden;
+  border: 3px solid #1c1c1b;
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: #fff;
+  transform: translateX(-50%);
+}
+.tile-said {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 13px 14px 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-ink-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.tile-maker {
+  position: absolute;
+  inset-inline: 14px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+/* The next one to run stands out. */
+.home-tile:first-child .tile-hour {
+  background: linear-gradient(135deg, #f0a35e, var(--color-accent) 60%, #d97a28);
+  color: var(--color-accent-ink);
+}
+.home-tile:first-child .tile-hour .tile-sub,
+.home-tile:first-child .tile-hour svg {
+  color: inherit !important;
+}
+.tile-save {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  background: var(--color-surface);
+  opacity: 0;
+}
+.home-tile:hover .tile-save,
+.tile-save:focus-visible,
+.tile-save[aria-busy="true"] {
+  opacity: 1;
+}
+
+/* A document's first page, from its own words. */
+.doc-face {
+  display: flex;
+  justify-content: center;
+  background: color-mix(in oklch, var(--badge) 20%, var(--color-surface));
+}
+.doc-page {
+  width: 54%;
+  height: 100%;
+  margin-top: 13px;
+  padding: 10px 10px 0;
+  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+  background: #fff;
+  font-size: 6.5px;
+  line-height: 1.75;
+  color: #4a4a48;
+  transition: transform 0.35s var(--ease-family);
+}
+.home-tile:hover .doc-page {
+  transform: translateY(-7px);
+}
+.doc-page[data-wide="true"] {
+  width: 78%;
+}
+.doc-page > b {
+  display: block;
+  overflow: hidden;
+  margin-bottom: 4px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--badge);
+}
+.doc-page > p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.doc-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-bottom: 0.5px solid #e2e1dc;
+}
+.doc-row > span {
+  overflow: hidden;
+  padding: 1.5px 3px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.doc-row[data-head="true"] {
+  font-weight: 700;
+  color: var(--badge);
+}
+.doc-ext {
+  position: absolute;
+  bottom: 8px;
+  inset-inline-start: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--badge);
+  font: 600 10px/1 var(--font-mono);
+  color: #fff;
+}
+.tile-length {
+  position: absolute;
+  bottom: 8px;
+  inset-inline-start: 8px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.65);
+  font-size: 11.5px;
+  line-height: 1;
+  color: #fff;
+}
+
+.home-idea {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: start;
+  font-size: 14.5px;
+  animation: tile-in 0.4s var(--ease-family) calc(var(--i, 0) * 35ms) backwards;
+  transition: background-color 0.18s;
+}
+.home-idea:hover {
+  background: var(--color-surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-tile,
+  .home-idea {
+    animation: none;
+  }
+  .kinds-mark[data-moving="true"],
+  .home-lean,
+  .home-today-person,
+  .doc-page,
+  .tile-pic {
+    transition: none;
+  }
+  .home-tile:hover :is(.tile-pic, .doc-page),
+  .home-today:hover .home-today-person {
+    transform: none;
+  }
+}

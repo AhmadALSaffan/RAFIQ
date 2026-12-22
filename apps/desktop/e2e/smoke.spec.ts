@@ -38,7 +38,7 @@ test("the app opens on the home page", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "الإعدادات" })).toBeVisible();
   // The home page's own box for starting a chat, with nothing to start yet.
-  await expect(page.getByRole("textbox", { name: "ابدأ محادثة" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "اسأل، أو اطلب أي شي" })).toBeVisible();
   await expect(page.getByRole("button", { name: "ابدأ" })).toBeDisabled();
   expect(errors).toEqual([]);
 });

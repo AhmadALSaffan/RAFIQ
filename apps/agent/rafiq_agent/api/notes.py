@@ -1,5 +1,6 @@
 """The notes page: the user's Markdown notes as files (core/notes.py does the work)."""
 
+import asyncio
 import mimetypes
 from pathlib import Path
 from typing import Literal
@@ -42,13 +43,13 @@ async def get_tree() -> dict[str, object]:
         "root": str(root),
         "default_root": str(notes.default_root()),
         "pinned": settings.notes_pinned,
-        "items": [e.__dict__ for e in notes.tree(root)],
+        "items": [e.__dict__ for e in await asyncio.to_thread(notes.tree, root)],
     }
 
 
 @router.get("/search")
 async def search(q: str = Query(..., max_length=200)) -> list[dict[str, object]]:
-    return [h.__dict__ for h in notes.search(await _root(), q)]
+    return [h.__dict__ for h in await asyncio.to_thread(notes.search, await _root(), q)]
 
 
 @router.get("/file")

@@ -3,177 +3,192 @@
  * or removed; the master switch stops both saving and recalling.
  */
 
-import { useEffect, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AnimatePresence, motion } from "motion/react";
-import { addMemory, clearMemories, deleteMemory, listMemories, updateMemory } from "../../lib/api";
+import { addMemory, clearMemories, deleteMemory, updateMemory } from "../../lib/api";
+import { useCell } from "../../lib/cached";
+import { memoriesCell } from "../../lib/lists";
+import { useBatches } from "../../lib/batches";
+import { notifyFailed } from "../../lib/toast";
 import type { AppSettings, Memory } from "../../lib/types";
-import { listItem, listContainer } from "../../lib/motion";
 import { fieldDir } from "../../lib/bidi";
-import { Button, EmptyState } from "../../components/ui";
-import { PlusIcon, TrashIcon } from "../../components/Icons";
-import { Hint, Section, Switch, ToggleRow } from "./controls";
+import { EmptyState, LoadFailed } from "../../components/ui";
+import { PlusIcon } from "../../components/Icons";
+import { SureButton } from "../../components/SureButton";
+import { Section, Switch, ToggleRow } from "./controls";
 import { t } from "../../i18n";
 import { Skeleton } from "../../components/easy/skeleton";
 
 type Persist = (next: AppSettings) => void;
 
-export function MemorySettings({ settings, persist }: { settings: AppSettings; persist: Persist }) {
-  const [memories, setMemories] = useState<Memory[] | null>(null);
-  const [draft, setDraft] = useState("");
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editText, setEditText] = useState("");
+interface RowActs {
+  edit: (id: string | null) => void;
+  toggle: (memory: Memory, enabled: boolean) => void;
+  save: (memory: Memory, text: string) => void;
+  remove: (id: string) => void;
+}
 
-  const load = () =>
-    listMemories()
-      .then(setMemories)
-      .catch(() => setMemories([]));
-  useEffect(() => {
-    void load();
-  }, []);
+const MemoryRow = memo(function MemoryRow({ memory: m, editing, acts }: { memory: Memory; editing: boolean; acts: RowActs }) {
+  return (
+    <li className="set-line set-memory" data-off={!m.enabled || undefined}>
+      {editing ? (
+        <MemoryEditor memory={m} acts={acts} />
+      ) : (
+        <button type="button" onClick={() => acts.edit(m.id)} title={t("عدّل")} className="set-words" dir="auto">
+          {m.text}
+        </button>
+      )}
+      <span className="set-note shrink-0">
+        {m.kind === "preference" ? t("تفضيل") : m.kind === "project" ? t("مشروع") : t("معلومة")}
+        {m.source_chat_id && (
+          <>
+            {" · "}
+            <Link to={`/chat/${m.source_chat_id}`} className="hover:underline">
+              {t("من محادثة")}
+            </Link>
+          </>
+        )}
+      </span>
+      <div className="set-ctl">
+        <SureButton className="tap" label={t("احذف")} onSure={() => acts.remove(m.id)} />
+        <Switch checked={m.enabled} onChange={(v) => acts.toggle(m, v)} label={t("مفعّلة")} />
+      </div>
+    </li>
+  );
+});
+
+/** Enter or leaving the field saves; Escape puts it back as it was. */
+function MemoryEditor({ memory, acts }: { memory: Memory; acts: RowActs }) {
+  const [text, setText] = useState(memory.text);
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) acts.save(memory, text);
+    else acts.edit(null);
+  };
+  return (
+    <input
+      autoFocus
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(true);
+        if (e.key === "Escape") finish(false);
+      }}
+      aria-label={t("عدّل")}
+      className="input min-w-0 flex-1"
+      dir={fieldDir(text)}
+    />
+  );
+}
+
+export function MemorySettings({ settings, persist }: { settings: AppSettings; persist: Persist }) {
+  const { data: memories, error, refresh } = useCell(memoriesCell);
+  const { limit, end } = useBatches<HTMLLIElement>(memories?.length ?? 0);
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+
+  /** Shown at once; if the agent refuses, the list comes back as it is there, with the reason. */
+  async function change(next: (list: Memory[]) => Memory[], send: () => Promise<unknown>, failed: string) {
+    memoriesCell.set((list) => next(list ?? []));
+    try {
+      await send();
+    } catch (e) {
+      notifyFailed(failed, e);
+      void refresh();
+    }
+  }
 
   async function add() {
     const text = draft.trim();
     if (!text) return;
     setDraft("");
-    const saved = await addMemory(text);
-    setMemories((list) => [saved, ...(list ?? [])]);
+    try {
+      const saved = await addMemory(text);
+      memoriesCell.set((list) => [saved, ...(list ?? []).filter((x) => x.id !== saved.id)]);
+    } catch (e) {
+      setDraft((now) => now || text); // what was typed isn't lost
+      notifyFailed(t("ما قدرت أحفظها"), e);
+    }
   }
 
-  async function toggle(m: Memory, enabled: boolean) {
-    setMemories((list) => list?.map((x) => (x.id === m.id ? { ...x, enabled } : x)) ?? null);
-    await updateMemory(m.id, { enabled }).catch(load);
-  }
-
-  async function saveEdit(m: Memory) {
-    const text = editText.trim();
-    setEditing(null);
-    if (!text || text === m.text) return;
-    setMemories((list) => list?.map((x) => (x.id === m.id ? { ...x, text } : x)) ?? null);
-    await updateMemory(m.id, { text }).catch(load);
-  }
-
-  async function remove(id: string) {
-    setMemories((list) => list?.filter((x) => x.id !== id) ?? null);
-    await deleteMemory(id).catch(load);
-  }
+  const actions: RowActs = {
+    edit: setEditing,
+    toggle: (m, enabled) => void change((list) => list.map((x) => (x.id === m.id ? { ...x, enabled } : x)), () => updateMemory(m.id, { enabled }), t("ما قدرت أحفظها")),
+    save: (m, value) => {
+      const text = value.trim();
+      setEditing(null);
+      if (!text || text === m.text) return;
+      void change((list) => list.map((x) => (x.id === m.id ? { ...x, text } : x)), () => updateMemory(m.id, { text }), t("ما قدرت أحفظها"));
+    },
+    remove: (id) => void change((list) => list.filter((x) => x.id !== id), () => deleteMemory(id), t("ما قدرت أحذف")),
+  };
+  // One object for every row, so a row is drawn again only for its own changes.
+  const latest = useRef(actions);
+  useLayoutEffect(() => {
+    latest.current = actions;
+  });
+  const acts = useMemo<RowActs>(
+    () => ({
+      edit: (id) => latest.current.edit(id),
+      toggle: (m, on) => latest.current.toggle(m, on),
+      save: (m, text) => latest.current.save(m, text),
+      remove: (id) => latest.current.remove(id),
+    }),
+    [],
+  );
 
   const enabled = settings.memory_enabled ?? true;
 
   return (
-    <Section title={t("الذاكرة")}>
-      <Hint>
-        {t("لما تقول لرفيق «تذكّر إني…» بيحفظها هون، وبيشوفها بكل محادثة ومهمة جاية. كل حفظ بيمرّ من صلاحية «الذاكرة» فبتشوف شو رح ينحفظ قبل ما ينحفظ، وبتقدر تعدّل أو تحذف أي شي بأي وقت.")}
-      </Hint>
+    <Section
+      title={t("الذاكرة")}
+      action={
+        memories && memories.length > 0 ? (
+          <SureButton className="tap" label={t("امسح كل الذاكرة")} ask={t("امسح كل الذاكرة")} onSure={() => void change(() => [], clearMemories, t("ما قدرت أحذف"))}>
+            {t("امسح الكل")}
+          </SureButton>
+        ) : undefined
+      }
+    >
       <ToggleRow
         label={t("رفيق بيتذكّر بين المحادثات")}
-        hint={t("مطفية = ما بيحفظ شي جديد وما بيستخدم المحفوظ.")}
+        hint={t("لما تقول لرفيق «تذكّر إني…» بيحفظها هون، وبيشوفها بكل محادثة ومهمة جاية. كل حفظ بيمرّ من صلاحية «الذاكرة» فبتشوف شو رح ينحفظ قبل ما ينحفظ، وبتقدر تعدّل أو تحذف أي شي بأي وقت.")}
         checked={enabled}
         onChange={(memory_enabled) => persist({ ...settings, memory_enabled })}
       />
 
-      <div className="flex gap-2">
+      <div className="set-field set-first">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && void add()}
-          className="input flex-1"
+          className="input"
           placeholder={t("أضف شي بإيدك: «أفضّل الردود بالعربي الفصيح»")}
+          aria-label={t("أضف")}
           dir={fieldDir(draft)}
         />
-        <Button variant="ghost" onClick={() => void add()} disabled={!draft.trim()}>
+        <button type="button" className="tap tap-m tap-text tap-field" onClick={() => void add()} disabled={!draft.trim()}>
           <PlusIcon className="h-4 w-4" />
           {t("أضف")}
-        </Button>
+        </button>
       </div>
 
-      {memories === null ? (
-        <Skeleton className="h-16 rounded-lg" />
+      {error && !memories ? (
+        <LoadFailed text={t("ما قدرت أحمّل الذاكرة.")} error={error} onRetry={() => void refresh()} />
+      ) : !memories ? (
+        <Skeleton className="h-16 rounded-[10px]" />
       ) : memories.length === 0 ? (
         <EmptyState compact scene="thinking" text={t("ما في شي محفوظ بعد. بأي محادثة قله «تذكّر إنو…» وبيحفظها هون، وبيرجعلها بالمحادثات الجاية.")} />
       ) : (
-        <motion.ul variants={listContainer} initial="hidden" animate="show" className="flex flex-col gap-1.5">
-          <AnimatePresence initial={false}>
-            {memories.map((m) => (
-              <motion.li
-                key={m.id}
-                variants={listItem}
-                layout
-                exit={{ opacity: 0, height: 0, marginTop: 0, transition: { duration: 0.18 } }}
-                className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5"
-                style={{ background: "var(--color-surface)", opacity: m.enabled ? 1 : 0.55 }}
-              >
-                {editing === m.id ? (
-                  <input
-                    autoFocus
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    onBlur={() => void saveEdit(m)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void saveEdit(m);
-                      if (e.key === "Escape") setEditing(null);
-                    }}
-                    aria-label={t("عدّل")}
-                    className="input min-w-0 flex-1 py-1 text-sm"
-                    dir={fieldDir(editText)}
-                  />
-                ) : (
-                  <button
-                    onClick={() => {
-                      setEditing(m.id);
-                      setEditText(m.text);
-                    }}
-                    title={t("عدّل")}
-                    className="min-w-0 flex-1 text-start text-sm"
-                    dir="auto"
-                  >
-                    {m.text}
-                  </button>
-                )}
-                {m.source_chat_id && (
-                  <Link to={`/chat/${m.source_chat_id}`} className="shrink-0 text-[10px] underline underline-offset-2" style={{ color: "var(--color-ink-muted)" }}>
-                    {t("من محادثة")}
-                  </Link>
-                )}
-                <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
-                  {m.kind === "preference" ? t("تفضيل") : m.kind === "project" ? t("مشروع") : t("معلومة")}
-                </span>
-                <Switch checked={m.enabled} onChange={(v) => void toggle(m, v)} label={t("مفعّلة")} />
-                <button onClick={() => void remove(m.id)} aria-label={t("احذف")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
-                  <TrashIcon className="h-3.5 w-3.5" />
-                </button>
-              </motion.li>
-            ))}
-          </AnimatePresence>
-        </motion.ul>
-      )}
-
-      {memories && memories.length > 0 && (
-        <div className="flex items-center gap-2">
-          {confirmClear ? (
-            <>
-              <Button
-                variant="danger"
-                className="px-2.5 py-1 text-xs"
-                onClick={async () => {
-                  await clearMemories();
-                  setMemories([]);
-                  setConfirmClear(false);
-                }}
-              >
-                {t("امسح كل الذاكرة")}
-              </Button>
-              <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setConfirmClear(false)}>
-                {t("لا")}
-              </Button>
-            </>
-          ) : (
-            <button onClick={() => setConfirmClear(true)} className="text-xs underline underline-offset-2" style={{ color: "var(--color-ink-muted)" }}>
-              {t("امسح الكل")}
-            </button>
-          )}
-        </div>
+        <ul className="set-lines">
+          {memories.slice(0, limit).map((m) => (
+            <MemoryRow key={m.id} memory={m} editing={editing === m.id} acts={acts} />
+          ))}
+          <li ref={end} aria-hidden />
+        </ul>
       )}
     </Section>
   );

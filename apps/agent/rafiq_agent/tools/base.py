@@ -2,6 +2,7 @@ import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 ToolCategory = Literal["read_only", "write", "exec"]
@@ -14,6 +15,8 @@ class ToolResult:
     # Screenshots and the like, as data: URLs. Vision models get to see them; others get
     # the text only.
     images: list[str] | None = None
+    # The file this step wrote, when it wrote one: the chat shows it with a way to save a copy.
+    file: Path | None = None
 
 
 class Tool(ABC):

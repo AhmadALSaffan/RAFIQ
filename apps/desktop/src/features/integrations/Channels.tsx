@@ -1,13 +1,14 @@
 /** Team channels — Slack, Teams, Discord incoming webhooks — and what goes to each. */
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { addChannel, editChannel, listChannels, removeChannel, testChannel } from "../../lib/api";
 import type { ChannelEvent, ChannelKind, NotifyChannel } from "../../lib/types";
-import { Button, ErrorText, Field, Reveal } from "../../components/ui";
-import { PlusIcon, SpinnerIcon, TrashIcon } from "../../components/Icons";
+import { Button, ErrorText, Field, Reveal, LoadFailed } from "../../components/ui";
+import { PlusIcon, SpinnerIcon } from "../../components/Icons";
+import { SureButton } from "../../components/SureButton";
+import { Row, Section } from "../settings/controls";
 import { BrandMark } from "../../components/BrandMark";
-import { notify } from "../../lib/toast";
+import { notify, notifyFailed } from "../../lib/toast";
 import { t } from "../../i18n";
 
 const KIND_NAME: Record<ChannelKind, string> = { slack: "Slack", teams: "Microsoft Teams", discord: "Discord" };
@@ -31,44 +32,51 @@ export function Channels() {
   const [channels, setChannels] = useState<NotifyChannel[]>([]);
   const [adding, setAdding] = useState(false);
 
-  useEffect(() => {
-    listChannels().then(setChannels).catch(() => setChannels([]));
-  }, []);
+  const [error, setError] = useState<Error | null>(null);
+  const load = () => {
+    setError(null);
+    listChannels().then(setChannels).catch(setError);
+  };
+  useEffect(load, []);
 
   return (
-    <section className="mt-10">
-      <div className="mb-3 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-medium">{t("قنوات الفريق")}</h2>
-          <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            {t("رفيق بيبعت التنبيهات والملخصات لـ Slack أو Teams أو Discord — والموديل كمان فيه يبعت (بموافقتك).")}
-          </p>
-        </div>
-        <Button variant="ghost" onClick={() => setAdding((v) => !v)}>
-          <PlusIcon className="h-4 w-4" />
-          {t("قناة")}
-        </Button>
-      </div>
+    <Section
+      title={t("قنوات الفريق")}
+      action={
+        !adding && (
+          <button type="button" className="tap tap-text tap-field" onClick={() => setAdding(true)}>
+            <PlusIcon className="h-4 w-4" />
+            {t("قناة")}
+          </button>
+        )
+      }
+    >
+      <p className="set-note !pt-0">{t("رفيق بيبعت التنبيهات والملخصات لـ Slack أو Teams أو Discord — والموديل كمان فيه يبعت (بموافقتك).")}</p>
       <Reveal open={adding}>
-        <ChannelForm onDone={(c) => { setChannels((prev) => [...prev, c]); setAdding(false); }} onCancel={() => setAdding(false)} />
+        <ChannelForm
+          onDone={(c) => {
+            setChannels((prev) => [...prev, c]);
+            setAdding(false);
+          }}
+          onCancel={() => setAdding(false)}
+        />
       </Reveal>
-      <AnimatePresence initial={false}>
-        {channels.map((channel) => (
-          <ChannelRow
-            key={channel.id}
-            channel={channel}
-            onChange={(next) => setChannels((prev) => prev.map((c) => (c.id === next.id ? next : c)))}
-            onRemove={() => setChannels((prev) => prev.filter((c) => c.id !== channel.id))}
-          />
-        ))}
-      </AnimatePresence>
-    </section>
+      {error && <LoadFailed text={t("ما قدرت أحمّل القنوات.")} error={error} onRetry={load} />}
+      {channels.map((channel) => (
+        <ChannelRow
+          key={channel.id}
+          channel={channel}
+          onChange={(next) => setChannels((prev) => prev.map((c) => (c.id === next.id ? next : c)))}
+          onRemove={() => setChannels((prev) => prev.filter((c) => c.id !== channel.id))}
+        />
+      ))}
+    </Section>
   );
 }
 
 function EventPicker({ value, onChange }: { value: ChannelEvent[]; onChange: (v: ChannelEvent[]) => void }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="answers">
       {EVENTS.map((event) => {
         const on = value.includes(event);
         return (
@@ -77,8 +85,7 @@ function EventPicker({ value, onChange }: { value: ChannelEvent[]; onChange: (v:
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((e) => e !== event) : [...value, event])}
-            className="rounded-full px-3 py-1 text-xs transition-colors"
-            style={{ background: on ? "var(--color-inverse)" : "var(--color-surface-2)", color: on ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
+            className="answer"
           >
             {EVENT_LABEL[event]}
           </button>
@@ -110,16 +117,15 @@ function ChannelForm({ onDone, onCancel }: { onDone: (c: NotifyChannel) => void;
   }
 
   return (
-    <form onSubmit={save} className="mb-3 flex flex-col gap-3 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-      <div className="flex gap-2">
+    <form onSubmit={save} className="flex flex-col gap-3 py-1">
+      <div className="answers">
         {(Object.keys(KIND_NAME) as ChannelKind[]).map((k) => (
           <button
             key={k}
             type="button"
             onClick={() => setKind(k)}
             aria-pressed={kind === k}
-            className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs"
-            style={{ background: kind === k ? "var(--color-inverse)" : "var(--color-surface-2)", color: kind === k ? "var(--color-on-inverse)" : "var(--color-ink)" }}
+            className="answer flex items-center gap-2"
           >
             <BrandMark provider={k} className="h-3.5 w-3.5" />
             {KIND_NAME[k]}
@@ -159,42 +165,48 @@ function ChannelRow({ channel, onChange, onRemove }: { channel: NotifyChannel; o
   }
 
   return (
-    <motion.div layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className="mb-2 rounded-2xl px-4 py-3" style={{ background: "var(--color-surface)" }}>
-      <div className="mb-2 flex items-center gap-2">
-        <BrandMark provider={channel.kind} className="h-4 w-4" />
-        <span className="text-sm font-medium">{channel.name}</span>
-        <span className="text-xs" style={{ color: "var(--color-ink-muted)" }}>{KIND_NAME[channel.kind]}</span>
-        <Button
-          variant="ghost"
-          className="ms-auto px-2.5 py-1 text-xs"
-          disabled={testing}
-          onClick={async () => {
-            setTesting(true);
-            try {
-              await testChannel(channel.id);
-              notify({ type: "success", title: t("انبعتت رسالة تجربة لـ {0}", { 0: channel.name }) });
-            } catch (err) {
-              notify({ type: "error", title: err instanceof Error ? err.message : t("ما زبط") });
-            } finally {
-              setTesting(false);
-            }
-          }}
-        >
-          {testing && <SpinnerIcon className="h-3.5 w-3.5" />}
-          {t("جرّب")}
-        </Button>
-        <button
-          onClick={async () => {
-            await removeChannel(channel.id);
-            onRemove();
-          }}
-          className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]"
-          aria-label={t("احذف القناة")}
-        >
-          <TrashIcon className="h-4 w-4" />
-        </button>
-      </div>
-      <EventPicker value={channel.events} onChange={(events) => void setEvents(events)} />
-    </motion.div>
+    <Row
+      label={
+        <span className="flex items-center gap-2.5">
+          <BrandMark provider={channel.kind} className="h-[18px] w-[18px] shrink-0" />
+          <bdi className="truncate">{channel.name}</bdi>
+        </span>
+      }
+      hint={KIND_NAME[channel.kind]}
+      below={
+        <div className="pt-1.5">
+          <EventPicker value={channel.events} onChange={(events) => void setEvents(events)} />
+        </div>
+      }
+    >
+      <button
+        type="button"
+        className="tap tap-text"
+        disabled={testing}
+        onClick={async () => {
+          setTesting(true);
+          try {
+            await testChannel(channel.id);
+            notify({ type: "success", title: t("انبعتت رسالة تجربة لـ {0}", { 0: channel.name }) });
+          } catch (err) {
+            notify({ type: "error", title: err instanceof Error ? err.message : t("ما زبط") });
+          } finally {
+            setTesting(false);
+          }
+        }}
+      >
+        {testing && <SpinnerIcon className="h-3.5 w-3.5" />}
+        {t("جرّب")}
+      </button>
+      <SureButton
+        className="tap"
+        label={t("احذف القناة")}
+        onSure={() =>
+          void removeChannel(channel.id)
+            .then(onRemove)
+            .catch((e) => notifyFailed(t("ما قدرت أحذفها"), e))
+        }
+      />
+    </Row>
   );
 }

@@ -67,7 +67,7 @@ export function MotionDemo() {
       <div className="relative flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-bold">
           <span className="font-normal" style={{ color: "var(--color-ink-muted)" }}>
-            ( {t("مشروع")} ){" "}
+            {t("مشروع")}{" "}
           </span>
           {t("إعلان المتجر")} <span className="num font-normal" style={{ color: "var(--color-ink-muted)" }}>· 9:16 · 30fps</span>
         </p>

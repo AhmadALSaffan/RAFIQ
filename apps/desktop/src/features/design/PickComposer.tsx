@@ -9,6 +9,7 @@ import { motion } from "motion/react";
 import { t } from "../../i18n";
 import { PickIcon, XIcon } from "../../components/Icons";
 import { tellFrame, type PickedPart } from "./preview";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 export interface PickItem {
   /** `<frame id>:<uid>` — unique across the board's screens. */
@@ -128,7 +129,7 @@ export function PickHint({ board = false }: { board?: boolean }) {
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
-      className="pointer-events-none rounded-full px-3 py-1.5 text-xs shadow-lg"
+      className="pointer-events-none rounded-[8px] px-3 py-1.5 text-xs shadow-lg"
       style={{ background: "var(--color-surface)", border: "1px solid var(--color-border)", color: "var(--color-ink)" }}
       role="status"
     >
@@ -173,12 +174,12 @@ export function PickComposer({ picker, onSend }: { picker: ReturnType<typeof use
         <button
           type="button"
           onClick={picking ? picker.pause : picker.start}
-          className="shrink-0 rounded-full px-2 py-0.5 hover:bg-[var(--color-surface-2)]"
+          className="shrink-0 rounded-[8px] px-2 py-0.5 hover:bg-[var(--color-surface-2)]"
           style={picking ? { color: "var(--color-accent)" } : undefined}
         >
           {picking ? t("وقّف التحديد") : t("حدد كمان")}
         </button>
-        <button type="button" onClick={picker.reset} aria-label={t("إلغاء")} title={t("إلغاء")} className="shrink-0 rounded-full p-1 hover:bg-[var(--color-surface-2)]">
+        <button type="button" onClick={picker.reset} aria-label={t("إلغاء")} title={t("إلغاء")} className="shrink-0 rounded-[8px] p-1 hover:bg-[var(--color-surface-2)]">
           <XIcon className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -195,7 +196,7 @@ export function PickComposer({ picker, onSend }: { picker: ReturnType<typeof use
             onFocus={() => picker.flash(item)}
           >
             <span
-              className="num mt-2 flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-bold"
+              className="num mt-2 flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[8px] px-1 text-[11px] font-bold"
               style={{ background: "var(--color-accent)", color: "var(--color-accent-ink)" }}
             >
               {i + 1}
@@ -205,11 +206,11 @@ export function PickComposer({ picker, onSend }: { picker: ReturnType<typeof use
                 <span className="min-w-0 flex-1 truncate" dir="auto">
                   {item.where} · <span className="num">{partLabel(item.part)}</span>
                 </span>
-                <button type="button" onClick={() => picker.remove(item.key)} aria-label={t("شيله")} title={t("شيله")} className="shrink-0 rounded-full p-0.5 hover:bg-[var(--color-surface)]">
+                <button type="button" onClick={() => picker.remove(item.key)} aria-label={t("شيله")} title={t("شيله")} className="shrink-0 rounded-[8px] p-0.5 hover:bg-[var(--color-surface)]">
                   <XIcon className="h-3 w-3" />
                 </button>
               </div>
-              <textarea
+              <AutoTextarea
                 ref={(el) => {
                   if (el) fields.current.set(item.key, el);
                   else fields.current.delete(item.key);
@@ -226,7 +227,8 @@ export function PickComposer({ picker, onSend }: { picker: ReturnType<typeof use
                 rows={1}
                 dir="auto"
                 placeholder={t("شو بدك تغيّر هون؟")}
-                className="mt-0.5 w-full resize-none bg-transparent text-sm outline-none [field-sizing:content]"
+                maxRows={6}
+                className="mt-0.5 w-full resize-none bg-transparent text-sm outline-none"
                 style={{ color: "var(--color-ink)" }}
               />
             </div>
@@ -242,7 +244,7 @@ export function PickComposer({ picker, onSend }: { picker: ReturnType<typeof use
           type="button"
           onClick={send}
           disabled={!ready.length}
-          className="h-8 shrink-0 rounded-full px-4 text-xs font-semibold transition-opacity disabled:opacity-40"
+          className="h-8 shrink-0 rounded-[8px] px-4 text-xs font-semibold transition-opacity disabled:opacity-40"
           style={{ background: "var(--color-accent)", color: "var(--color-accent-ink)" }}
         >
           {t("ابعت")}

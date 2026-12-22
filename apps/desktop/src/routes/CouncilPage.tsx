@@ -7,16 +7,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { askCouncil, listModels, type CouncilEvent, type CouncilStage } from "../lib/api";
+import { askCouncil, type CouncilEvent, type CouncilStage } from "../lib/api";
 import type { LlmModel } from "../lib/types";
+import { useCell } from "../lib/cached";
+import { modelsCell } from "../lib/lists";
+import { steady } from "../lib/steady";
 import { useCurrentWorkspaceId } from "../lib/workspace";
-import { fieldDir, messageDir } from "../lib/bidi";
+import { messageDir } from "../lib/bidi";
 import { easeOutExpo } from "../lib/motion";
 import { Markdown } from "../components/Markdown";
 import { BrandMark } from "../components/BrandMark";
-import { Button, EmptyState, ErrorText } from "../components/ui";
-import { CouncilIcon } from "../components/Icons";
+import { ErrorText, LoadFailed } from "../components/ui";
+import { CheckIcon, PlusIcon } from "../components/Icons";
+import { PageTop } from "../components/PageTop";
 import { t } from "../i18n";
+import { AskBox } from "../components/AskBox";
 
 const PICKED = "rafiq-council-models";
 const MAX_SEATS = 3;
@@ -41,8 +46,11 @@ function savedSeats(): string[] {
 export function CouncilPage() {
   const navigate = useNavigate();
   const workspaceId = useCurrentWorkspaceId();
-  const [models, setModels] = useState<LlmModel[] | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
+  const modelsList = useCell(modelsCell);
+  const models = useMemo(() => modelsList.data?.filter((m) => m.verify_ok !== false) ?? null, [modelsList.data]);
+  const [chosen, setPicked] = useState<string[] | null>(null);
+  // Last time's seats until the user changes them.
+  const picked = useMemo(() => chosen ?? firstSeats(models ?? [], savedSeats()), [chosen, models]);
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState("");
   const [stage, setStage] = useState<CouncilStage | null>(null);
@@ -54,29 +62,18 @@ export function CouncilPage() {
   const [running, setRunning] = useState(false);
   const stop = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    listModels()
-      .then((list) => {
-        const usable = list.filter((m) => m.verify_ok !== false);
-        setModels(usable);
-        setPicked(firstSeats(usable, savedSeats()));
-      })
-      .catch(() => setModels([]));
-    return () => stop.current?.abort();
-  }, []);
+  useEffect(() => () => stop.current?.abort(), []);
 
   const chairName = useMemo(() => seats.find((s) => s.id === chairId)?.name, [seats, chairId]);
 
   function toggle(id: string) {
-    setPicked((now) => {
-      const next = now.includes(id) ? now.filter((x) => x !== id) : now.length < MAX_SEATS ? [...now, id] : now;
-      try {
-        localStorage.setItem(PICKED, JSON.stringify(next));
-      } catch {
-        // a convenience only
-      }
-      return next;
-    });
+    const next = picked.includes(id) ? picked.filter((x) => x !== id) : picked.length < MAX_SEATS ? [...picked, id] : picked;
+    setPicked(next);
+    try {
+      localStorage.setItem(PICKED, JSON.stringify(next));
+    } catch {
+      // a convenience only
+    }
   }
 
   function onEvent(event: CouncilEvent) {
@@ -108,11 +105,13 @@ export function CouncilPage() {
     setError(null);
     setStage(null);
     setRunning(true);
+    const events = steady<CouncilEvent>((list) => list.forEach(onEvent));
     try {
-      await askCouncil(text, picked, workspaceId, onEvent, controller.signal);
+      await askCouncil(text, picked, workspaceId, events.push, controller.signal);
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) setError(e instanceof Error ? e.message : String(e));
     } finally {
+      events.flush();
       setRunning(false);
       setStage(null);
     }
@@ -125,104 +124,87 @@ export function CouncilPage() {
     ["verdict", t("القرار")],
   ];
 
+  if (!models && modelsList.error) {
+    return (
+      <div className="home home-slim">
+        <PageTop title={t("المجلس.")} line={t("كل واحد برأيه، وقرار واحد")} person="thinking" />
+        <div className="page-panel p-4">
+          <LoadFailed text={t("ما قدرت أحمّل النماذج.")} error={modelsList.error} onRetry={() => void modelsList.refresh()} />
+        </div>
+      </div>
+    );
+  }
+
   if (models && models.length < 2) {
     return (
-      <div className="mx-auto max-w-3xl px-5 py-16">
-        <EmptyState
-          title={t("المجلس بده نموذجين على الأقل")}
-          text={t("ضيف نموذج تاني من صفحة النماذج، ويفضل من شركة مختلفة: الاختلاف هو الفايدة.")}
-          action={<Button onClick={() => navigate("/models")}>{t("افتح النماذج")}</Button>}
-        />
+      <div className="home home-slim">
+        <PageTop title={t("المجلس.")} line={t("بده موديلين على الأقل")} person="thinking" />
+        <div className="page-panel flex flex-wrap items-center gap-4 p-5">
+          <p className="min-w-60 flex-1 text-[15px] leading-relaxed">{t("ضيف نموذج تاني من صفحة النماذج، ويفضل من شركة مختلفة: الاختلاف هو الفايدة.")}</p>
+          <button type="button" className="tap tap-text tap-go" onClick={() => navigate("/models")}>
+            <PlusIcon className="h-4 w-4" />
+            {t("موديل جديد")}
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5 px-5 py-8 lg:px-8">
-      <header className="flex items-start gap-4">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ background: "var(--color-surface)", color: "var(--color-accent)" }}>
-          <CouncilIcon className="h-6 w-6" />
-        </span>
-        <div>
-          <h1 className="text-2xl font-extrabold">{t("مجلس النماذج")}</h1>
-          <p className="mt-1 text-sm" style={muted}>
-            {t("سؤال صعب؟ كل نموذج بيجاوب لحاله، بينتقدوا بعض بدون ما يعرفوا مين كتب شو، وبيطلع قرار واحد مع نقاط الخلاف.")}
-          </p>
-        </div>
-      </header>
+    <div className="home">
+      <PageTop title={t("المجلس.")} line={running ? (STAGES.find(([id]) => id === stage)?.[1] ?? t("عم يفكّروا…")) : t("كل واحد برأيه، وقرار واحد")} person="thinking" writing={Boolean(question)} cheer={chatId ? 1 : 0} />
 
-      <div className="flex flex-col gap-3 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("اختار النماذج")}>
-          {(models ?? []).map((m) => {
-            const on = picked.includes(m.id);
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => toggle(m.id)}
-                aria-pressed={on}
-                disabled={running || (!on && picked.length >= MAX_SEATS)}
-                className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40"
-                style={{ borderColor: on ? "var(--color-accent)" : "var(--color-border)", background: on ? "color-mix(in oklch, var(--color-accent) 14%, transparent)" : "transparent" }}
-              >
-                <BrandMark provider={m.provider} className="h-3.5 w-3.5" />
-                {m.name}
-              </button>
-            );
-          })}
-          <span className="text-xs" style={muted}>
-            {t("اختار 2 أو 3")}
-          </span>
-        </div>
-        <textarea
+      <div className="relative z-[1] flex flex-col gap-2">
+        <AskBox
           value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void ask();
-            }
-          }}
-          rows={2}
-          dir={fieldDir(question)}
+          onChange={setQuestion}
+          label={t("سؤالك للمجلس")}
           placeholder={t("مثلاً: أبني التطبيق بـ React Native ولا Flutter؟")}
-          aria-label={t("سؤالك للمجلس")}
-          className="input resize-none"
+          onSend={() => void ask()}
+          sendLabel={t("اسأل المجلس")}
+          canSend={picked.length >= 2}
+          running={running}
+          onStop={() => stop.current?.abort()}
+          stopLabel={t("وقّف")}
+          tools={
+            <div className="flex min-w-0 flex-wrap items-center gap-1" role="group" aria-label={t("اختار النماذج")}>
+              {(models ?? []).map((m) => {
+                const on = picked.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggle(m.id)}
+                    aria-pressed={on}
+                    disabled={running || (!on && picked.length >= MAX_SEATS)}
+                    className="tap tap-m tap-text"
+                  >
+                    <BrandMark provider={m.provider} className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      <bdi>{m.name}</bdi>
+                    </span>
+                    {on && <CheckIcon className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-accent)" }} />}
+                  </button>
+                );
+              })}
+              <span className="px-1 text-xs" style={muted}>
+                {t("اختار 2 أو 3")}
+              </span>
+            </div>
+          }
         />
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs" style={muted}>
-            {t("كل نموذج بيتحسب عليه، فالسؤال الواحد بيكلّف أكتر من محادثة عادية.")}
-          </p>
-          {running ? (
-            <Button variant="ghost" onClick={() => stop.current?.abort()}>
-              {t("وقّف")}
-            </Button>
-          ) : (
-            <Button variant="accent" onClick={() => void ask()} disabled={!question.trim() || picked.length < 2}>
-              {t("اسأل المجلس")}
-            </Button>
-          )}
-        </div>
+        <p className="px-1 text-[13px]" style={muted}>
+          {t("كل واحد بيجاوب لحاله، بينتقدوا بعض، وبيطلع قرار واحد. بيكلّف أكتر من محادثة عادية.")}
+        </p>
       </div>
 
       <ErrorText message={error} />
 
       {asked && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: easeOutExpo }} className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-base font-semibold" dir={messageDir(asked)}>
-              {asked}
-            </p>
-            {running && (
-              <ol className="flex items-center gap-2 text-xs" aria-label={t("مراحل المجلس")}>
-                {STAGES.map(([id, label]) => (
-                  <li key={id} className="rounded-full px-2.5 py-1" style={stage === id ? { background: "var(--color-accent)", color: "var(--color-accent-ink)" } : { background: "var(--color-surface)", ...muted }}>
-                    {label}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: easeOutExpo }} className="mt-7 flex flex-col gap-3">
+          <p className="text-[19px] font-bold leading-snug" dir={messageDir(asked)}>
+            {asked}
+          </p>
 
           <AnimatePresence>
             {verdict && (
@@ -230,8 +212,8 @@ export function CouncilPage() {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, ease: easeOutExpo }}
-                className="rounded-2xl border-2 p-5"
-                style={{ borderColor: "var(--color-accent)", background: "var(--color-surface)" }}
+                className="page-panel p-5"
+                style={{ borderColor: "var(--color-accent)" }}
               >
                 <h2 className="mb-2 text-sm font-bold" style={{ color: "var(--color-accent)" }}>
                   {chairName ? t("القرار · كتبه {0}", { 0: chairName }) : t("القرار")}
@@ -241,7 +223,9 @@ export function CouncilPage() {
                 </div>
                 {chatId && (
                   <div className="mt-3">
-                    <Button onClick={() => navigate(`/chat/${chatId}`)}>{t("كمّل بمحادثة")}</Button>
+                    <button type="button" className="tap tap-text tap-go" onClick={() => navigate(`/chat/${chatId}`)}>
+                      {t("كمّل بمحادثة")}
+                    </button>
                   </div>
                 )}
               </motion.section>
@@ -250,8 +234,11 @@ export function CouncilPage() {
 
           <div className={`grid grid-cols-1 gap-3 ${seats.length > 2 ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
             {seats.map((seat) => (
-              <article key={seat.id} className="flex min-w-0 flex-col gap-3 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-                <h3 className="text-sm font-bold">{seat.name}</h3>
+              <article key={seat.id} className="page-panel flex min-w-0 flex-col gap-3 p-5">
+                <h3 className="flex items-center gap-2.5 text-[15px] font-semibold">
+                  <BrandMark provider={models?.find((m) => m.id === seat.id)?.provider ?? ""} className="h-[18px] w-[18px] shrink-0" />
+                  <bdi className="truncate">{seat.name}</bdi>
+                </h3>
                 {seat.error && (
                   <p className="text-xs" style={{ color: "var(--color-danger)" }} role="alert">
                     {seat.error}

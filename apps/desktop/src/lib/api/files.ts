@@ -37,6 +37,11 @@ export async function previewFile(dir: string, path: string): Promise<FilePrevie
   return request<FilePreview>(`/files/preview?${new URLSearchParams({ dir, path })}`);
 }
 
+/** Copies a file the model wrote to where the user picked in the app's save dialog. */
+export async function saveFileCopy(dir: string, path: string, to: string): Promise<{ path: string }> {
+  return request(`/files/save`, { method: "POST", body: JSON.stringify({ dir, path, to }) });
+}
+
 /** The file itself, for an <img> or <iframe> (they can't send the Authorization header). */
 export async function rawFileUrl(dir: string, path: string, version = ""): Promise<string> {
   const { baseUrl, token } = await getApiConfig();

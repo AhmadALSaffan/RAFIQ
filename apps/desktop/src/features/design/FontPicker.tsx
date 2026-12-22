@@ -141,7 +141,7 @@ export function FontPicker({
                 key={key}
                 type="button"
                 onClick={() => setCls(key)}
-                className="rounded-full border px-2 py-0.5 text-[11px]"
+                className="rounded-[8px] border px-2 py-0.5 text-[11px]"
                 style={{
                   borderColor: cls === key ? "var(--color-inverse)" : "var(--color-border)",
                   background: cls === key ? "var(--color-inverse)" : "transparent",
@@ -155,7 +155,7 @@ export function FontPicker({
               type="button"
               onClick={() => setArabicOnly((v) => !v)}
               aria-pressed={arabicOnly}
-              className="rounded-full border px-2 py-0.5 text-[11px]"
+              className="rounded-[8px] border px-2 py-0.5 text-[11px]"
               style={{
                 borderColor: arabicOnly ? "var(--color-accent)" : "var(--color-border)",
                 color: arabicOnly ? "var(--color-ink)" : "var(--color-ink-muted)",

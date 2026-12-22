@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { byFolder, diffOf } from "./CommitSummary";
 import { buildTree, treeOrder } from "./FileTree";
-import { thoughtSteps } from "./ThoughtChain";
+import { thoughtSteps } from "./thoughts";
 import { nextReveal } from "../../lib/smoothText";
 import { argsSubtitle, prettyOutput } from "../steps";
 import { docTemplates, templatePrompt } from "../../lib/docTemplates";

@@ -7,13 +7,11 @@
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import { PROVIDERS } from "../lib/providers";
-import { easeOutExpo, listContainer, listItem, snappy } from "../lib/motion";
 import { openExternal } from "../lib/links";
 import { usePageMenu } from "../components/ContextMenu";
-import { Logo } from "../components/Logo";
-import { Wireframe } from "../components/brand";
+import { PageTop } from "../components/PageTop";
+import { Row, Section } from "../features/settings/controls";
 import { BrandMark } from "../components/BrandMark";
 import {
   ChatIcon,
@@ -94,187 +92,93 @@ export function AboutPage() {
   ]);
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-10">
-      {/* Hero — the mark, the name, one sentence, over a wireframe globe. */}
-      <section className="relative flex flex-col items-center overflow-hidden rounded-2xl px-6 py-10 text-center" style={{ background: "var(--color-surface)" }}>
-        <Wireframe size={260} className="pointer-events-none absolute -bottom-24 -end-16 opacity-25" />
-        <motion.div
-          initial={{ opacity: 0, scale: 0.8, rotate: -8 }}
-          animate={{ opacity: 1, scale: 1, rotate: 0 }}
-          transition={{ type: "spring", stiffness: 260, damping: 20 }}
-        >
-          <Logo className="h-20 w-20" />
-        </motion.div>
-        <motion.h1
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: easeOutExpo, delay: 0.08 }}
-          className="mt-5 text-[34px] font-extrabold"
-        >
-          {t("رفيق")}
-        </motion.h1>
-        <motion.p
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: easeOutExpo, delay: 0.14 }}
-          className="mt-2 max-w-lg text-base leading-relaxed"
-          style={{ color: "var(--color-ink-muted)", textWrap: "balance" }}
-        >
-          {t("مساعد ذكي على ويندوز، بيحكي عربي وبيشتغل على جهازك — مش بس بيجاوب، بيخلّص الشغل.")}
-        </motion.p>
-        <motion.span
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.3 }}
-          className="mt-4 rounded-full border px-3 py-1 text-xs tabular-nums"
-          style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-          dir="ltr"
-        >
-          v{__APP_VERSION__}
-        </motion.span>
-        {newsFor(__APP_VERSION__) && (
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-            className="mt-2 text-xs font-medium underline-offset-4 hover:underline"
-            style={{ color: "var(--color-accent)" }}
-          >
-            {t("شو الجديد بهالنسخة")}
-          </button>
-        )}
-      </section>
+    <div className="home home-slim">
+      <PageTop title={t("رفيق.")} line={t("بيحكي عربي، وبيخلّص الشغل")} person="welcome">
+        <div className="flex h-[52px] items-start gap-1.5 pt-2.5">
+          <span className="tap tap-text num pointer-events-none" dir="ltr">
+            v{__APP_VERSION__}
+          </span>
+          {newsFor(__APP_VERSION__) && (
+            <button type="button" className="tap tap-text on-bg" onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}>
+              {t("شو الجديد بهالنسخة")}
+            </button>
+          )}
+        </div>
+      </PageTop>
 
-      <section className="mt-8">
+      <div className="page-panel p-5">
         <UpdateCard />
-      </section>
-
-      {/* What it is, in plain words. */}
-      <section className="mt-12">
-        <SectionTitle>{t("شو هو رفيق؟")}</SectionTitle>
-        <p className="text-sm leading-7" style={{ color: "var(--color-ink)" }}>
+        <p className="max-w-[68ch] text-[15px] leading-relaxed">
           {t("رفيق تطبيق سطح مكتب بيربطك بنماذج الذكاء الاصطناعي اللي بتختارها، وبيعطيها أدوات حقيقية تشتغل فيها: تقرأ وتكتب ملفات، تشغّل أوامر، وتتابع مهامك من أنظمة التتبّع. الواجهة عربية من الأساس ومن اليمين لليسار، والشغل كله بيصير على جهازك وتحت عينك — ما في خطوة حسّاسة بتصير من غير ما توافق عليها.")}
         </p>
-      </section>
+      </div>
 
-      {/* What it does — each item opens the page it describes. */}
-      <section className="mt-10">
-        <SectionTitle>{t("شو بيعمل")}</SectionTitle>
-        <motion.ul
-          variants={listContainer}
-          initial="hidden"
-          animate="show"
-          className="grid gap-2 sm:grid-cols-2"
-        >
+      {/* What it does — each one opens the page it describes. */}
+      <div className="page-panel panel-set">
+        <Section title={t("شو بيعمل")}>
           {FEATURES.map(({ Icon, title, body, to }) => (
-            <motion.li key={title} variants={listItem}>
-              <motion.button
-                whileHover={{ y: -2 }}
-                whileTap={{ scale: 0.99 }}
-                transition={snappy}
-                onClick={() => navigate(to)}
-                className="group flex h-full w-full items-start gap-3 rounded-2xl px-4 py-3.5 text-start transition-colors hover:bg-[var(--color-surface-2)]"
-                style={{ background: "var(--color-surface)" }}
-              >
-                <span
-                  className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors"
-                  style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
-                >
-                  <Icon className="h-4 w-4" />
+            <Row
+              key={title}
+              label={
+                <span className="flex items-center gap-2.5">
+                  <Icon className="h-[18px] w-[18px] shrink-0" />
+                  {title}
                 </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{title}</span>
-                  <span className="mt-1 block text-xs leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-                    {body}
-                  </span>
-                </span>
-              </motion.button>
-            </motion.li>
+              }
+              hint={body}
+            >
+              <button type="button" className="tap tap-text tap-field" onClick={() => navigate(to)}>
+                {t("افتح")}
+              </button>
+            </Row>
           ))}
-        </motion.ul>
-      </section>
+        </Section>
+      </div>
 
       {/* The providers that actually ship — straight from the Models page's list. */}
-      <section className="mt-10">
-        <SectionTitle>{t("بيشتغل مع")}</SectionTitle>
-        <div className="flex flex-wrap gap-1.5">
-          {PROVIDERS.filter((provider) => !provider.experimental).map((provider) => (
-            <span
-              key={provider.value}
-              className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs"
-              style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-            >
-              <BrandMark provider={provider.value} className="h-3.5 w-3.5" />
-              {provider.label}
-            </span>
-          ))}
+      <div className="page-panel panel-set">
+        <Section title={t("بيشتغل مع")}>
+          <ul className="flex flex-wrap gap-x-5 gap-y-2.5 !pt-1">
+            {PROVIDERS.filter((provider) => !provider.experimental).map((provider) => (
+              <li key={provider.value} className="flex items-center gap-2 text-[13.5px]">
+                <BrandMark provider={provider.value} className="h-4 w-4" />
+                <bdi>{provider.label}</bdi>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      </div>
+
+      <div className="page-panel mt-3.5 flex flex-wrap items-center gap-4 p-5">
+        <Avatar />
+        <div className="min-w-52 flex-1">
+          <p className="flex flex-wrap items-center gap-2 text-[17px] font-bold">
+            {DEVELOPER.name}
+            <SyrianFlag />
+          </p>
+          <p className="text-[13px]" style={{ color: "var(--color-ink-muted)" }}>
+            {locale() === "ar" ? <bdi dir="ltr">{DEVELOPER.nameEn}</bdi> : <bdi dir="rtl">{DEVELOPER.nameAr}</bdi>}
+          </p>
+          <p className="mt-1 text-[13px]" style={{ color: "var(--color-ink-muted)" }}>
+            {t("صمّم رفيق وبناه — من الواجهة العربية لمحرّك الوكيل اللي بيشتغل بالخلفية.")}
+          </p>
         </div>
-      </section>
+        <div className="flex items-center gap-1">
+          <button type="button" className="tap tap-text tap-field" onClick={() => void openExternal(DEVELOPER.github)}>
+            <BrandMark provider="github" className="h-4 w-4" />
+            <span dir="ltr">{DEVELOPER.handle}</span>
+            <ExternalIcon className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" className="tap" onClick={copyLink} aria-label={t("انسخ رابط GitHub")} title={t("انسخ الرابط")}>
+            {copied ? <DrawnCheck className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
 
-      {/* The developer. */}
-      <section className="mt-12">
-        <SectionTitle>{t("المطوّر")}</SectionTitle>
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: easeOutExpo, delay: 0.1 }}
-          className="relative flex items-start gap-4 overflow-hidden rounded-2xl p-5"
-          style={{ background: "var(--color-surface)" }}
-        >
-          <Avatar />
-          <div className="relative min-w-0 flex-1">
-            <p className="flex flex-wrap items-center gap-2 text-lg font-semibold" style={{ textWrap: "balance" }}>
-              {DEVELOPER.name}
-              <SyrianFlag />
-            </p>
-            <p className="mt-0.5 text-sm" style={{ color: "var(--color-ink-muted)" }}>
-              {locale() === "ar" ? <bdi dir="ltr">{DEVELOPER.nameEn}</bdi> : <bdi dir="rtl">{DEVELOPER.nameAr}</bdi>}
-            </p>
-            <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-              {t("صمّم رفيق وبناه — من الواجهة العربية لمحرّك الوكيل اللي بيشتغل بالخلفية.")}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <motion.button
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.97 }}
-                transition={snappy}
-                onClick={() => void openExternal(DEVELOPER.github)}
-                className="flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--color-surface-2)]"
-                style={{ borderColor: "var(--color-border)", background: "var(--color-bg)", color: "var(--color-ink)" }}
-              >
-                <BrandMark provider="github" className="h-4 w-4" />
-                <span dir="ltr">{DEVELOPER.handle}</span>
-                <ExternalIcon className="h-3.5 w-3.5 opacity-60" />
-              </motion.button>
-              <motion.button
-                whileTap={{ scale: 0.9 }}
-                onClick={copyLink}
-                aria-label={t("انسخ رابط GitHub")}
-                title={t("انسخ الرابط")}
-                className="rounded-lg border p-2 transition-colors hover:bg-[var(--color-surface-2)]"
-                style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-              >
-                {copied ? <DrawnCheck className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
-              </motion.button>
-            </div>
-          </div>
-        </motion.div>
-      </section>
-
-      <footer className="mt-12 flex flex-col items-center gap-1 text-center text-xs" style={{ color: "var(--color-ink-muted)" }}>
-        <p>{t("مبني بـ Tauri و React و Python")}</p>
-        <p>
-          © {new Date().getFullYear()} {DEVELOPER.name}
-        </p>
-      </footer>
+      <p className="mt-4 px-1 text-xs" style={{ color: "var(--color-ink-muted)" }}>
+        © {new Date().getFullYear()} {DEVELOPER.name} · {t("مبني بـ Tauri و React و Python")}
+      </p>
     </div>
-  );
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="mb-3 text-xs font-semibold tracking-wide" style={{ color: "var(--color-ink-muted)" }}>
-      {children}
-    </h2>
   );
 }
 
@@ -286,11 +190,10 @@ function Avatar() {
   const [failed, setFailed] = useState(false);
   return (
     <span
-      className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full text-2xl font-bold ring-2"
+      className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[12px] text-2xl font-bold"
       style={{
         background: "var(--color-surface-2)",
         color: "var(--color-ink)",
-        ["--tw-ring-color" as string]: "var(--color-border)",
       }}
     >
       {failed ? (

@@ -24,7 +24,7 @@ import httpx
 from rafiq_agent.auth.chatgpt import MANAGE_USAGE_URL, RESOURCE
 from rafiq_agent.i18n import tr
 from rafiq_agent.llm import plan_usage
-from rafiq_agent.llm.base import StreamEvent, ToolCallDelta
+from rafiq_agent.llm.base import CallPeek, StreamEvent, ToolCallDelta
 
 RESPONSES_URL = f"{RESOURCE}/responses"
 log = logging.getLogger(__name__)
@@ -323,6 +323,7 @@ class ChatGPTProvider:
         from rafiq_agent.llm import usage
 
         calls: list[ToolCallDelta] = []
+        peeks: dict[str, CallPeek] = {}
         produced: list[str] = []
         finished = False
         truncated = False
@@ -336,6 +337,13 @@ class ChatGPTProvider:
                     yield StreamEvent(reasoning_delta=data.get("delta") or "")
             elif kind == "response.reasoning_summary_part.done":
                 yield StreamEvent(reasoning_delta="\n\n")
+            elif kind == "response.output_item.added" and (data.get("item") or {}).get("type") == "function_call":
+                item = data["item"]
+                if seen := peeks.setdefault(str(item.get("id")), CallPeek()).feed(item.get("name"), None):
+                    yield StreamEvent(preparing=seen)
+            elif kind == "response.function_call_arguments.delta":
+                if (peek := peeks.get(str(data.get("item_id")))) and (seen := peek.feed(None, data.get("delta"))):
+                    yield StreamEvent(preparing=seen)
             elif kind == "response.output_item.done":
                 item = data.get("item") or {}
                 if item.get("type") == "function_call":

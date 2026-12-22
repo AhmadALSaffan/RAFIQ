@@ -59,7 +59,7 @@ function Browser({ url, children }: { url: string; children: ReactNode }) {
           {[0, 1, 2].map((i) => (
             <i
               key={i}
-              className="h-1.5 w-1.5 rounded-full"
+              className="h-1.5 w-1.5 rounded-[8px]"
               style={{ background: "var(--color-border)" }}
             />
           ))}
@@ -106,7 +106,7 @@ function CopilotMenuArt() {
         >
           <div className="mb-1 flex items-center gap-1.5 px-1">
             <i
-              className="h-4 w-4 rounded-full"
+              className="h-4 w-4 rounded-[8px]"
               style={{ background: "var(--color-border)" }}
             />
             <span style={{ color: "var(--color-ink-muted)" }}>your-name</span>
@@ -206,11 +206,11 @@ function VpnArt() {
         </p>
       </div>
       <span
-        className="relative flex h-5 w-9 items-center rounded-full px-0.5"
+        className="relative flex h-5 w-9 items-center rounded-[8px] px-0.5"
         style={{ background: "#2E7D4F" }}
         dir="ltr"
       >
-        <i className="ms-auto h-4 w-4 rounded-full bg-white" />
+        <i className="ms-auto h-4 w-4 rounded-[8px] bg-white" />
       </span>
     </div>
   );
@@ -232,7 +232,7 @@ function ResendArt() {
         {t("نفس رسالتك…")}
       </span>
       <span
-        className="relative grid h-6 w-6 place-items-center rounded-full text-xs text-white"
+        className="relative grid h-6 w-6 place-items-center rounded-[8px] text-xs text-white"
         style={{ background: "var(--color-accent)" }}
       >
         ↑
@@ -254,7 +254,7 @@ function ChipsArt({ chips }: { chips: string[] }) {
       {chips.map((c) => (
         <span
           key={c}
-          className="rounded-full px-2.5 py-1 text-[11px]"
+          className="rounded-[8px] px-2.5 py-1 text-[11px]"
           style={{ background: "var(--color-surface-2)" }}
         >
           {c}
@@ -725,7 +725,7 @@ export function GuideDialog() {
               <button
                 onClick={close}
                 aria-label={t("إغلاق")}
-                className="rounded-full p-1 transition-colors hover:bg-[var(--color-surface-2)]"
+                className="rounded-[8px] p-1 transition-colors hover:bg-[var(--color-surface-2)]"
                 style={{ color: "var(--color-ink-muted)" }}
               >
                 <XIcon className="h-4 w-4" />
@@ -740,7 +740,7 @@ export function GuideDialog() {
                     className="grid grid-cols-[28px_1fr] gap-3"
                   >
                     <span
-                      className="grid h-7 w-7 place-items-center rounded-full text-xs font-semibold"
+                      className="grid h-7 w-7 place-items-center rounded-[8px] text-xs font-semibold"
                       style={{
                         background: "var(--color-inverse)",
                         color: "var(--color-on-inverse)",

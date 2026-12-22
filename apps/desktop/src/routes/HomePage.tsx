@@ -1,491 +1,404 @@
 /**
- * Home: what Rafiq has been doing today, at a glance, and a box to start the next thing.
- * Every number here is real — today's tasks, today's spending, the next schedule.
+ * Home: one box that starts anything — a chat, a document, a design, a video, a job that runs
+ * by itself — and under it the latest of the kind that's chosen.
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { EmptyState } from "../components/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { TemplatesDialog } from "../components/TemplatesDialog";
 import { motion } from "motion/react";
-import { getSettings, getUsage, listChats, listDesigns, listIntegrations, listIssues, listModels, listSchedules, listTasks, quietly } from "../lib/api";
-import { GooeyMenu } from "../components/easy/gooey-menu";
-import { MatrixClock, MAX_CLOCK_CITIES, CLOCK_CITIES, type ClockCity } from "../components/easy/matrix-clock";
-import { SkeletonRows } from "../components/easy/skeleton";
-import { TypewriterButton } from "../components/easy/typewriter-button";
-import type { ChatSummary, DesignSummary, LlmModel, Schedule, TaskSummary, UsageSummary } from "../lib/types";
-import { useCurrentWorkspaceId } from "../lib/workspace";
+import { createDesign, createMotionProject, listIssues, quietly, saveSchedule } from "../lib/api";
+import { cell, useCell } from "../lib/cached";
+import { designsCell, integrationsCell, modelsCell, motionCell, schedulesCell } from "../lib/lists";
 import { queueChatSend } from "../lib/handoff";
+import { folderName, pickFolder, rememberFolder } from "../lib/folders";
+import { canReveal } from "../lib/saveFile";
 import { listContainer, listItem } from "../lib/motion";
-import { bigClock, parseUtc, timeAgo } from "../lib/time";
-import { fieldDir } from "../lib/bidi";
-import { BigNumber, Block, BracketLabel, LedBar, Wireframe } from "../components/brand";
-import { ArrowDownIcon, ChatIcon, FolderIcon, ModelsIcon } from "../components/Icons";
-import { BrandMark } from "../components/BrandMark";
-import { rememberEffort, rememberModel, savedEffort, savedModel } from "../features/chat/constants";
-import { EffortPicker, type Effort } from "../components/EffortPicker";
-import { Illustration } from "../components/Illustration";
+import { upcomingLabel } from "../lib/time";
+import { notify, notifyFailed } from "../lib/toast";
+import { useWorkspaces } from "../lib/workspace";
+import type { LlmModel } from "../lib/types";
+import { AskBox } from "../components/AskBox";
+import { BoxTabs } from "../components/BoxTabs";
+import { DropZone, UploadChips, useUploads } from "../components/Attachments";
+import { TypewriterButton } from "../components/easy/typewriter-button";
+import type { Effort } from "../components/EffortPicker";
+import { ChatIcon, FileIcon, FolderIcon, HeadphonesIcon, ModelsIcon, PaperclipIcon, XIcon } from "../components/Icons";
+import { Illustration, type Scene } from "../components/Illustration";
+import { ModelMenu } from "../components/ModelMenu";
+import { PageScene } from "../components/PageScene";
+import { ANY_CHAT, launchOrb } from "../components/Orb";
+import { PlusMenu, type PlusItem } from "../components/PlusMenu";
+import { Segments } from "../components/Segments";
+import { TemplatesDialog } from "../components/TemplatesDialog";
+import { LoadFailed } from "../components/ui";
 import { RadioCard } from "../features/ambient/RadioCard";
-import { Suggestions } from "../features/ambient/Suggestions";
+import { rememberEffort, rememberModel, savedEffort, savedModel } from "../features/chat/constants";
+import { Latest, MAKE_ICONS } from "../features/home/Latest";
+import { Side } from "../features/home/Side";
+import { greeting } from "../features/home/today";
+import { askFor, docMessage, FIRST_CHOICES, MAKES, nameOf, scheduleFor, secondsIn, type Choices, type Make } from "../features/home/makes";
+import { weekdayNames } from "../features/tasks/when";
 import { t } from "../i18n";
 
-/** Today's tasks (started today, local time) and how the finished ones went. */
-export function todayStats(tasks: Pick<TaskSummary, "status" | "created_at">[], now = new Date()) {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const today = tasks.filter((x) => parseUtc(x.created_at).getTime() >= start);
-  const done = today.filter((x) => x.status === "completed").length;
-  const failed = today.filter((x) => x.status === "failed").length;
-  const running = today.filter((x) => x.status === "running" || x.status === "pending" || x.status === "queued").length;
-  return { count: today.length, done, failed, running, rate: done + failed ? done / (done + failed) : null };
+const NO_MODELS: LlmModel[] = [];
+/** Files picked in Home's box, until they're sent. */
+const UPLOADS = "home";
+
+// What was chosen and written stays while the app is open: leaving Home for a moment loses nothing.
+const kept: { make: Make; text: string; choices: Choices; folder: string | null } = { make: "chat", text: "", choices: FIRST_CHOICES(), folder: null };
+
+/** Who does each kind of work. */
+const PEOPLE: Record<Make, Scene> = { chat: "chat", doc: "work", design: "designs", video: "motion", schedule: "schedule" };
+
+function makeName(make: Make): string {
+  if (make === "doc") return t("مستند");
+  if (make === "design") return t("تصميم");
+  if (make === "video") return t("فيديو");
+  if (make === "schedule") return t("مهمة مجدولة");
+  return t("محادثة");
 }
 
-/** The next enabled schedule to run. */
-export function nextSchedule(schedules: Schedule[]): Schedule | null {
+/** Late and due-today issues from the connected trackers: slower than the app, so asked for
+ *  quietly and at most once a minute. */
+const dueCell = cell(() =>
+  quietly(async () => {
+    if (!(await integrationsCell.refresh({ maxAge: 1500 })).length) return null;
+    const issues = await listIssues("", 100);
+    const now = new Date();
+    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const open = issues.filter((i) => i.due_date && i.status_category !== "done");
+    const at = (i: (typeof open)[number]) => new Date(i.due_date as string).getTime();
+    return { late: open.filter((i) => at(i) < now.getTime()).length, today: open.filter((i) => at(i) >= now.getTime() && at(i) < endOfDay).length };
+  }),
+);
+
+/** What a kind asks beside the words: the file, the shape, the hour. */
+function ChoicesFor({ make, value, onChange }: { make: Make; value: Choices; onChange: (patch: Partial<Choices>) => void }) {
+  if (make === "chat") return null;
   return (
-    schedules
-      .filter((s) => s.enabled && s.next_run_at)
-      .sort((a, b) => parseUtc(a.next_run_at as string).getTime() - parseUtc(b.next_run_at as string).getTime())[0] ?? null
+    <div className="home-choices">
+      {make === "doc" && (
+        <Segments
+          label={t("نوع الملف")}
+          value={value.doc}
+          onChange={(doc) => onChange({ doc })}
+          options={[
+            { id: "word", label: "Word" },
+            { id: "excel", label: "Excel" },
+            { id: "slides", label: "PowerPoint" },
+          ]}
+        />
+      )}
+      {make === "design" && (
+        <Segments
+          label={t("شو بدك تصمّم؟")}
+          value={value.design}
+          onChange={(design) => onChange({ design })}
+          options={[
+            { id: "site", label: t("موقع") },
+            { id: "app", label: t("تطبيق") },
+          ]}
+        />
+      )}
+      {make === "video" && (
+        <Segments
+          label={t("النسبة")}
+          value={value.video}
+          onChange={(video) => onChange({ video })}
+          options={[
+            { id: "16:9", label: "16:9", hint: t("عريض 16:9") },
+            { id: "9:16", label: "9:16", hint: t("ريل 9:16") },
+            { id: "1:1", label: "1:1", hint: t("مربع 1:1") },
+          ]}
+        />
+      )}
+      {make === "schedule" && (
+        <>
+          <Segments
+            label={t("متى؟")}
+            value={value.every}
+            onChange={(every) => onChange({ every })}
+            options={[
+              { id: "hour", label: t("كل ساعة") },
+              { id: "day", label: t("كل يوم") },
+              { id: "week", label: t("كل أسبوع") },
+            ]}
+          />
+          {value.every === "week" && (
+            <select value={value.weekday} onChange={(e) => onChange({ weekday: Number(e.target.value) })} aria-label={t("أي يوم؟")}>
+              {weekdayNames("long").map((name, i) => (
+                <option key={name} value={i}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          {value.every !== "hour" && <input type="time" value={value.at} onChange={(e) => onChange({ at: e.target.value })} aria-label={t("الساعة")} dir="ltr" required />}
+        </>
+      )}
+    </div>
   );
-}
-
-/** Ready-made first messages, for when the box is empty and nothing comes to mind. */
-function starters(): string[] {
-  return [
-    t("اكتبلي تقرير بملف Word عن…"),
-    t("رتّبلي مجلد التنزيلات حسب النوع"),
-    t("لخّصلي ملف PDF"),
-    t("صمّملي صفحة هبوط لـ…"),
-    t("ذكّرني كل يوم الصبح بـ…"),
-  ];
-}
-
-const CLOCK_KEY = "rafiq-clock-cities";
-
-/** The cities beside the user's own clock, remembered on this computer. */
-function savedCities(): ClockCity[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(CLOCK_KEY) ?? "null") as unknown;
-    if (Array.isArray(raw)) return raw.filter((c): c is ClockCity => typeof c === "string" && c in CLOCK_CITIES).slice(0, MAX_CLOCK_CITIES);
-  } catch {
-    // a convenience only
-  }
-  return ["london", "new_york"];
-}
-
-function greeting(now = new Date()): string {
-  const h = now.getHours();
-  return h < 12 ? t("صباح الخير.") : h < 18 ? t("نهارك سعيد.") : t("مسا الخير.");
 }
 
 export function HomePage() {
   const navigate = useNavigate();
-  const workspaceId = useCurrentWorkspaceId();
-  const [tasks, setTasks] = useState<TaskSummary[] | null>(null);
-  const [chats, setChats] = useState<ChatSummary[] | null>(null);
-  const [designs, setDesigns] = useState<DesignSummary[] | null>(null);
-  const [schedules, setSchedules] = useState<Schedule[] | null>(null);
-  const [usage, setUsage] = useState<UsageSummary | null>(null);
-  const [models, setModels] = useState<LlmModel[] | null>(null);
-  const [due, setDue] = useState<{ late: number; today: number } | null>(null);
-  const [text, setText] = useState("");
+  const { current: workspace, currentId: workspaceId } = useWorkspaces();
+  const modelsList = useCell(modelsCell);
+  const { data: due } = useCell(dueCell, { maxAge: 60_000 });
+  const uploads = useUploads(UPLOADS);
+  const [make, setMake] = useState<Make>(kept.make);
+  const [text, setText] = useState(kept.text);
+  const [choices, setChoices] = useState(kept.choices);
+  const [folder, setFolder] = useState(kept.folder);
+  const [busy, setBusy] = useState(false);
+  // Each saved job makes whoever's behind the box hop.
+  const [cheer, setCheer] = useState(0);
   // The last model the user chatted with, until they pick another one here.
   const [modelId, setModelId] = useState<string>(() => savedModel() ?? "");
   const [effort, setEffort] = useState<Effort>(savedEffort);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const files = useRef<HTMLInputElement>(null);
   // Ready-made documents (also opened from Ctrl+K with ?templates=1).
   const [params, setParams] = useSearchParams();
   const templatesOpen = params.get("templates") === "1";
-  const setTemplatesOpen = (on: boolean) => setParams(on ? { templates: "1" } : {}, { replace: true });
-  const [cities, setCities] = useState<ClockCity[]>(savedCities);
-  const [shortcut, setShortcut] = useState<string | null>(null);
-
-  function changeCities(next: ClockCity[]) {
-    setCities(next);
-    try {
-      localStorage.setItem(CLOCK_KEY, JSON.stringify(next));
-    } catch {
-      // a convenience only
-    }
-  }
+  const showTemplates = useRef((on: boolean) => setParams(on ? { templates: "1" } : {}, { replace: true }));
+  useLayoutEffect(() => {
+    showTemplates.current = (on) => setParams(on ? { templates: "1" } : {}, { replace: true });
+  });
 
   useEffect(() => {
-    getSettings()
-      .then((s) => setShortcut(s.quick_ask_shortcut ?? null))
-      .catch(() => setShortcut(null));
+    Object.assign(kept, { make, text, choices, folder });
+  }, [make, text, choices, folder]);
+
+  const fill = useCallback((words: string) => {
+    setText(`${words} `);
+    requestAnimationFrame(() => {
+      const el = box.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
   }, []);
+  const openTemplates = useCallback(() => showTemplates.current(true), []);
+  const closeTemplates = useCallback(() => showTemplates.current(false), []);
 
-  useEffect(() => {
-    listTasks(workspaceId).then(setTasks).catch(() => setTasks([]));
-    listChats(workspaceId).then(setChats).catch(() => setChats([]));
-    listDesigns(workspaceId).then(setDesigns).catch(() => setDesigns([]));
-    listSchedules().then(setSchedules).catch(() => setSchedules([]));
-    getUsage(1).then(setUsage).catch(() => setUsage(null));
-    listModels().then(setModels).catch(() => setModels([]));
-    // Late and due-today issues from the connected trackers — quietly: they're slower.
-    void quietly(async () => {
-      if (!(await listIntegrations()).length) return;
-      const issues = await listIssues("", 100);
-      const now = new Date();
-      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-      const open = issues.filter((i) => i.due_date && i.status_category !== "done");
-      const at = (i: (typeof open)[number]) => new Date(i.due_date as string).getTime();
-      setDue({ late: open.filter((i) => at(i) < now.getTime()).length, today: open.filter((i) => at(i) >= now.getTime() && at(i) < endOfDay).length });
-    }).catch(() => setDue(null));
-  }, [workspaceId]);
-
-  const stats = useMemo(() => todayStats(tasks ?? []), [tasks]);
-  const next = useMemo(() => nextSchedule(schedules ?? []), [schedules]);
-  const spent = workspaceId ? (usage?.by_workspace?.find((w) => w.id === workspaceId)?.today_usd ?? 0) : (usage?.today_usd ?? 0);
-
+  const models = modelsList.data ?? null;
   // A first run: no model yet, so nothing below can work — show the way in instead.
   if (models !== null && models.length === 0) return <FirstRun onModels={() => navigate("/models")} onChat={() => navigate("/chat")} />;
 
-  const usable = (models ?? []).filter((m) => m.verify_ok !== false);
-  const chosen = usable.find((m) => m.id === modelId) ?? null;
+  const usable = (models ?? NO_MODELS).filter((m) => m.verify_ok !== false);
+  // As a new chat does: the first that works, until one is picked.
+  const chosen = usable.find((m) => m.id === modelId) ?? usable[0] ?? null;
+  // Files go with a message; a design, a video and a job take only words.
+  const takesFiles = make === "chat" || make === "doc";
+  const takesFolder = make !== "video" && canReveal();
+  const place = takesFolder ? folder : null;
 
-  function start() {
-    const message = text.trim();
-    if (!message || !chosen) return;
+  /** Everything's on its way: the box is empty for the next thing. */
+  function clear() {
+    kept.text = "";
+    kept.folder = null;
+    setText("");
+    setFolder(null);
+  }
+
+  function talk(message: string) {
+    if (!chosen) return;
     rememberModel(chosen.id);
-    queueChatSend(message, chosen.id);
+    launchOrb(sendButton.current, ANY_CHAT);
+    queueChatSend(message, chosen.id, place, takesFiles ? uploads.ready : []);
+    uploads.clear();
+    clear();
     navigate("/chat");
   }
 
+  async function start() {
+    const words = text.trim();
+    if (!words || !chosen || busy) return;
+    if (make === "chat") return talk(words);
+    if (make === "doc") return talk(docMessage(choices.doc, words));
+    setBusy(true);
+    try {
+      if (make === "schedule") {
+        const saved = await saveSchedule(scheduleFor(words, chosen.id, place, choices));
+        schedulesCell.set((list) => [saved, ...(list ?? []).filter((s) => s.id !== saved.id)]);
+        clear();
+        setCheer((n) => n + 1);
+        notify({ type: "success", title: t("انحفظت، ورح تشتغل لحالها"), description: saved.next_run_at ? upcomingLabel(saved.next_run_at) : undefined });
+        return;
+      }
+      if (make === "design") {
+        const brief = { what: words, ...(choices.design === "app" ? { type: "board" } : {}) };
+        const design = await createDesign(chosen.id, brief, place ?? workspace?.working_dir ?? null, nameOf(words), null, workspaceId);
+        void designsCell.refresh({ anew: true }).catch(() => undefined);
+        launchOrb(sendButton.current, ANY_CHAT);
+        clear();
+        navigate(`/designs/${design.id}`);
+        return;
+      }
+      const project = await createMotionProject({ model_id: chosen.id, title: nameOf(words), aspect: choices.video, fps: 30, duration: secondsIn(words), brand: null, workspace_id: workspaceId });
+      try {
+        sessionStorage.setItem(`rafiq-motion-kickoff:${project.id}`, words);
+      } catch {
+        // the words just won't be sent for you
+      }
+      void motionCell.refresh({ anew: true }).catch(() => undefined);
+      launchOrb(sendButton.current, ANY_CHAT);
+      clear();
+      navigate(`/motion/${project.id}`);
+    } catch (e) {
+      notifyFailed(t("ما قدرت أبدأ"), e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const icon = (Icon: ComponentType<{ style?: React.CSSProperties }>) => <Icon style={{ color: "var(--color-ink-muted)" }} />;
+  const extras: PlusItem[] = [
+    ...(takesFiles ? [{ id: "file", label: t("أرفق ملف"), icon: icon(PaperclipIcon), title: t("أرفق صور أو ملفات (أو اسحبها لهون، أو الصق صورة)"), run: () => files.current?.click() }] : []),
+    ...(takesFolder
+      ? [
+          {
+            id: "folder",
+            label: t("اربط مجلد"),
+            icon: icon(FolderIcon),
+            run: () =>
+              void pickFolder(folder ?? undefined).then((picked) => {
+                if (!picked) return;
+                rememberFolder(picked);
+                setFolder(picked);
+              }),
+          },
+        ]
+      : []),
+    ...(takesFiles ? [{ id: "templates", label: t("قوالب جاهزة"), icon: icon(FileIcon), run: openTemplates }] : []),
+    ...(make === "chat" ? [{ id: "voice", label: t("محادثة صوتية"), icon: icon(HeadphonesIcon), title: t("محادثة صوتية: احكي، ورفيق بيرد بصوت"), run: () => navigate("/chat?voice=1") }] : []),
+  ];
+  const waiting = takesFiles && uploads.busy;
+  const late = due ? [due.late > 0 && t("{0} مهمة متأخرة", { 0: due.late }), due.today > 0 && t("{0} مستحقة اليوم", { 0: due.today })].filter(Boolean).join(" · ") : "";
+
   return (
-    <motion.div
-      variants={listContainer}
-      initial="hidden"
-      animate="show"
-      className="mx-auto grid min-h-[calc(100vh-44px)] max-w-6xl grid-cols-1 content-center gap-3 px-5 py-8 md:grid-cols-3 lg:px-8"
-    >
-      {/* The greeting, set big — the screen's headline — with someone saying hello. */}
-      <motion.div variants={listItem} className="relative flex items-end justify-between gap-4 px-2 pb-1 md:col-span-2">
-        <h1 className="text-[40px] font-extrabold leading-[1.15] lg:text-[52px]">
+    <div className="home">
+      <div className="home-top">
+        <PageScene person={PEOPLE[make]} writing={text.trim().length > 0} cheer={cheer} />
+        <h1 className="home-title">
           {greeting()}
           <br />
-          <span style={{ color: "var(--color-ink-muted)" }}>{t("شو بدنا نخلص اليوم؟")}</span>
+          <span style={{ color: "var(--color-ink-muted)" }}>{t("شو بدك تعمل؟")}</span>
         </h1>
-        <Illustration scene="chat" size={150} className="hidden shrink-0 lg:block" />
-      </motion.div>
+        {late && (
+          <button type="button" onClick={() => navigate("/work")} className="tap tap-text -ms-2 mt-1" title={t("افتح شغلي")}>
+            <span className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: due?.late ? "var(--color-danger)" : "var(--color-accent)" }} />
+            {late}
+          </button>
+        )}
+        <BoxTabs tabs={MAKES.map((id) => ({ id, label: makeName(id), Icon: MAKE_ICONS[id] }))} value={make} onChange={setMake} label={t("شو بدك تعمل؟")} controls="home-make" />
+      </div>
 
-      {due && (due.late > 0 || due.today > 0) && (
-        <motion.button
-          variants={listItem}
-          onClick={() => navigate("/work")}
-          className="flex items-center gap-2 rounded-2xl px-4 py-2.5 text-start text-sm md:col-span-2"
-          style={{ background: due.late ? "color-mix(in oklch, var(--color-danger) 12%, var(--color-surface))" : "var(--color-surface)" }}
-        >
-          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: due.late ? "var(--color-danger)" : "var(--color-accent)" }} />
-          <span className="flex-1">
-            {due.late > 0 && t("{0} مهمة متأخرة", { 0: due.late })}
-            {due.late > 0 && due.today > 0 && " · "}
-            {due.today > 0 && t("{0} مستحقة اليوم", { 0: due.today })}
-          </span>
-          <span className="text-xs" style={{ color: "var(--color-ink-muted)" }}>{t("افتح شغلي")}</span>
-        </motion.button>
-      )}
+      {!models && modelsList.error && <LoadFailed className="my-4" text={t("ما قدرت أحمّل النماذج.")} error={modelsList.error} onRetry={() => void modelsList.refresh()} />}
 
-      <motion.div variants={listItem} className="flex flex-col gap-3 empty:hidden md:col-span-2">
-        <RadioCard />
-        <Suggestions />
-      </motion.div>
-
-      {/* Today, inverted: the one strong block on the screen. */}
-      <motion.div variants={listItem} className="md:row-span-2">
-        <Block tone="inverse" className="flex h-full min-h-72 flex-col gap-4 p-6">
-          <BracketLabel tone="inverse">{t("اليوم")}</BracketLabel>
-          {stats.rate === null ? (
-            <div>
-              <BigNumber value={stats.count} size={72} />
-              <p className="mt-2 text-sm opacity-70">{stats.count ? t("مهام شغّالة، ولسا ما خلص شي") : t("ما بلّشت ولا مهمة اليوم")}</p>
-            </div>
-          ) : (
-            <div>
-              <BigNumber value={Math.round(stats.rate * 100)} unit="%" size={72} />
-              <p className="mt-2 text-sm opacity-70">{t("من المهام خلصت بدون أخطاء")}</p>
-            </div>
-          )}
-          <div className="mt-auto flex gap-8">
-            <div>
-              <BigNumber value={stats.count} size={28} />
-              <p className="mt-0.5 text-xs opacity-60">{t("المهام")}</p>
-            </div>
-            <div>
-              <BigNumber value={spent} decimals={2} prefix="$" size={28} />
-              <p className="mt-0.5 text-xs opacity-60">{t("مصروف")}</p>
-            </div>
-            {stats.running > 0 && (
-              <div>
-                <BigNumber value={stats.running} size={28} />
-                <p className="mt-0.5 text-xs opacity-60">{t("عم تشتغل")}</p>
-              </div>
-            )}
-          </div>
-          {stats.count > 0 && <LedBar value={stats.count ? (stats.done + stats.failed) / stats.count : 0} tone="inverse" label={t("المهام اللي خلصت")} />}
-        </Block>
-      </motion.div>
-
-      {/* Start something: pick the model, say what you need. */}
-      <motion.div variants={listItem} className="relative z-10 md:col-span-2">
-        {/* Not a Block: that clips, and the model list has to open outside the box. */}
-        <div className="relative flex flex-col gap-3 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-          <input
+      <div id="home-make" role="tabpanel" aria-label={makeName(make)}>
+        <DropZone onFiles={(list) => takesFiles && uploads.add(list)}>
+          <AskBox
+            ref={box}
+            className="home-box"
+            first={make === "chat"}
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && start()}
-            placeholder={t("اكتب شو بدك، ورفيق بيبلّش محادثة…")}
-            aria-label={t("ابدأ محادثة")}
-            className="min-w-0 bg-transparent px-1 text-base outline-none"
-            dir={fieldDir(text)}
-          />
-          {!text.trim() && (
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("أفكار للبداية")}>
-              <button
-                type="button"
-                onClick={() => setTemplatesOpen(true)}
-                className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:bg-[var(--color-surface-2)]"
-                style={{ borderColor: "var(--color-accent)", color: "var(--color-ink)" }}
-              >
-                {t("قوالب جاهزة: بحث، سيرة ذاتية، فاتورة…")}
-              </button>
-              {starters().map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setText(s.replace(/…$/, " "))}
-                  className="rounded-full border px-3 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
-                  style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-2">
-            <GooeyMenu
-              options={usable.map((m) => ({ id: m.id, label: m.name, icon: <BrandMark provider={m.provider} className="h-4 w-4 shrink-0" /> }))}
-              value={chosen?.id ?? ""}
-              onChange={setModelId}
-              placeholder={t("اختار نموذج")}
-              ariaLabel={t("النموذج")}
-              empty={t("أضف نموذج شغّال أولاً")}
-              width={250}
-              footer={
-                <EffortPicker
-                  value={effort}
-                  onChange={(e) => {
+            onChange={setText}
+            label={askFor(make)}
+            placeholder={askFor(make)}
+            rows={2}
+            autoFocus
+            onSend={() => void start()}
+            sendLabel={t("ابدأ")}
+            sendTitle={!chosen ? t("اختار نموذج أول") : waiting ? t("استنى لتخلص المرفقات") : t("ابدأ")}
+            canSend={Boolean(chosen) && !busy && !waiting && !(takesFiles && uploads.failed.length)}
+            sendRef={sendButton}
+            onPaste={(e) => {
+              // Excel and Word copy a picture of the words along with them: the words win.
+              if (!takesFiles || !e.clipboardData.files.length || e.clipboardData.getData("text/plain")) return;
+              e.preventDefault();
+              uploads.add(e.clipboardData.files);
+            }}
+            above={
+              <>
+                {takesFiles && uploads.items.length > 0 && (
+                  <div className="px-2 pt-2">
+                    <UploadChips items={uploads.items} onRemove={uploads.remove} />
+                  </div>
+                )}
+                {place && (
+                  <div className="flex px-2 pt-2">
+                    <button type="button" className="tap tap-s tap-text tap-field" onClick={() => setFolder(null)} title={place} aria-label={`${t("شيل المجلد")}: ${folderName(place)}`}>
+                      <FolderIcon className="h-4 w-4 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
+                      <span className="truncate" dir="auto">
+                        {folderName(place)}
+                      </span>
+                      <XIcon className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  </div>
+                )}
+              </>
+            }
+            tools={
+              <>
+                {extras.length > 0 && <PlusMenu title={t("إضافة")} items={extras} />}
+                <ModelMenu
+                  models={usable}
+                  value={chosen?.id ?? ""}
+                  onChange={setModelId}
+                  empty={t("أضف نموذج شغّال أولاً")}
+                  effort={make === "chat" || make === "doc" ? effort : undefined}
+                  onEffort={(e) => {
                     setEffort(e);
                     rememberEffort(e);
                   }}
                 />
-              }
-            />
-            <div className="flex items-center gap-2">
-              {!chosen && text.trim() && (
-                <span className="text-xs" style={{ color: "var(--color-pending)" }}>
-                  {t("اختار نموذج أول")}
-                </span>
-              )}
-              <motion.button
-                whileTap={{ scale: 0.92 }}
-                onClick={start}
-                disabled={!text.trim() || !chosen}
-                aria-label={t("ابدأ")}
-                title={chosen ? t("ابدأ") : t("اختار نموذج أول")}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-40"
-                style={{ background: "var(--color-accent)", color: "var(--color-accent-ink)" }}
-              >
-                <ArrowDownIcon className="h-4 w-4 rotate-180" />
-              </motion.button>
-            </div>
+                <ChoicesFor make={make} value={choices} onChange={(patch) => setChoices((c) => ({ ...c, ...patch }))} />
+                {!chosen && models && text.trim() && (
+                  <span className="text-xs" style={{ color: "var(--color-pending)" }}>
+                    {t("اختار نموذج أول")}
+                  </span>
+                )}
+              </>
+            }
+          />
+        </DropZone>
+        <input
+          ref={files}
+          type="file"
+          multiple
+          hidden
+          aria-hidden
+          onChange={(e) => {
+            if (e.target.files?.length) uploads.add(e.target.files);
+            e.target.value = "";
+          }}
+        />
+
+        <div className="@container">
+          <div className="home-cols">
+            <Latest make={make} design={choices.design} workspaceId={workspaceId} onIdea={fill} onTemplates={openTemplates} />
+            <Side workspaceId={workspaceId} />
           </div>
         </div>
-      </motion.div>
+      </div>
 
-      {/* Recent chats. */}
-      <motion.div variants={listItem} className="md:row-span-2">
-        <Block className="flex h-full min-h-80 flex-col p-5">
-          <BracketLabel>{t("آخر المحادثات")}</BracketLabel>
-          {chats === null ? (
-            <SkeletonRows rows={5} height={41} className="mt-2" />
-          ) : chats.length === 0 ? (
-            <div className="mt-3">
-              <EmptyState compact scene="chat" text={t("ما في محادثات لسا. اكتب فوق وبلّش.")} />
-            </div>
-          ) : (
-            <ul className="mt-2">
-              {chats.slice(0, 5).map((c) => (
-                <li key={c.id}>
-                  <button
-                    onClick={() => navigate(`/chat/${c.id}`)}
-                    className="flex w-full items-center justify-between gap-3 border-b py-2.5 text-start text-sm last:border-b-0 hover:opacity-70"
-                    style={{ borderColor: "var(--color-border)" }}
-                  >
-                    <span className="truncate" dir="auto">
-                      {c.title}
-                    </span>
-                    <span className="num shrink-0 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                      {timeAgo(c.updated_at)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Illustration scene="search" size={120} className="mx-auto mt-auto pt-3" />
-        </Block>
-      </motion.div>
-
-      {/* Designs — the wireframe globe stays, with someone at a screen beside it. */}
-      <motion.div variants={listItem}>
-        <button onClick={() => navigate(designs?.length ? "/designs" : "/designs?new=1")} className="block h-full w-full text-start">
-          <Block tone="alt" className="h-full min-h-44 p-5 transition-colors hover:bg-[var(--color-border)]">
-            <BracketLabel>{t("التصاميم")}</BracketLabel>
-            <p className="relative mt-2 max-w-[65%] text-[20px] font-bold leading-snug" style={{ fontFamily: "var(--font-display)" }}>
-              {designs?.length ? t("{0} تصميم", { 0: designs.length }) : t("صمّم واجهة")}
-              <br />
-              {designs?.length ? <span style={{ color: "var(--color-ink-muted)" }}>{designs[0].title}</span> : t("قبل ما تبرمجها")}
-            </p>
-            <Wireframe size={170} className="absolute -bottom-10 -start-8 opacity-40" />
-            <Illustration scene="designs" size={110} className="absolute -bottom-1 end-2" />
-          </Block>
-        </button>
-      </motion.div>
-
-      {/* The next schedule. */}
-      <motion.div variants={listItem}>
-        <button onClick={() => navigate("/tasks?view=schedules")} className="block h-full w-full text-start">
-          <Block className="h-full min-h-44 p-5">
-            <BracketLabel>{t("المجدولة")}</BracketLabel>
-            {next?.next_run_at ? (
-              <>
-                <p className="num mt-3 text-[44px] font-bold leading-none">{bigClock(next.next_run_at)}</p>
-                <p className="mt-2 max-w-[65%] truncate text-sm" dir="auto">
-                  {next.title}
-                </p>
-                <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                  {timeAgo(next.next_run_at)}
-                </p>
-              </>
-            ) : (
-              <p className="relative mt-3 max-w-[60%] text-sm" style={{ color: "var(--color-ink-muted)" }}>
-                {t("ما في مهام مجدولة. خلّي رفيق يشتغل لحاله بوقت محدد.")}
-              </p>
-            )}
-            <Illustration scene="schedule" size={100} className="absolute -bottom-1 end-1 opacity-90" />
-          </Block>
-        </button>
-      </motion.div>
-
-      {/* Tasks running or waiting. */}
-      <motion.div variants={listItem} className="md:col-span-2">
-        <button onClick={() => navigate("/tasks")} className="block h-full w-full text-start">
-          <Block className="flex h-full min-h-40 gap-4 p-5">
-            <div className="min-w-0 flex-1">
-              <BracketLabel>{t("المهام")}</BracketLabel>
-              {tasks === null ? (
-                <SkeletonRows rows={3} height={41} className="mt-2" />
-              ) : tasks.length ? (
-                <ul className="mt-2">
-                  {tasks.slice(0, 3).map((x) => (
-                    <li key={x.id} className="flex items-center justify-between gap-3 border-b py-2.5 text-sm last:border-b-0" style={{ borderColor: "var(--color-border)" }}>
-                      <span className="truncate" dir="auto">
-                        {x.title}
-                      </span>
-                      <span
-                        className="shrink-0 text-xs"
-                        style={{ color: x.status === "completed" ? "var(--color-success)" : x.status === "failed" ? "var(--color-danger)" : "var(--color-ink-muted)" }}
-                      >
-                        {x.status === "completed" ? t("خلصت") : x.status === "failed" ? t("فشلت") : x.status === "running" ? t("عم تشتغل") : t("بالدور")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-3 flex items-center gap-2 text-sm" style={{ color: "var(--color-ink-muted)" }}>
-                  <ChatIcon className="h-4 w-4" />
-                  {t("ابعت خطة بالمحادثة، ورفيق بيقسمها لمهام.")}
-                </p>
-              )}
-            </div>
-            <Illustration scene="tasks" size={130} className="hidden shrink-0 self-end sm:block" />
-          </Block>
-        </button>
-      </motion.div>
+      <div className="mt-8 empty:hidden">
+        <RadioCard />
+      </div>
 
       <TemplatesDialog
         open={templatesOpen}
-        onClose={() => setTemplatesOpen(false)}
+        onClose={closeTemplates}
         onStart={(prompt) => {
-          if (!chosen) {
-            setTemplatesOpen(false);
-            setText(prompt);
-            return;
-          }
-          rememberModel(chosen.id);
-          queueChatSend(prompt, chosen.id);
-          navigate("/chat");
+          if (chosen) return talk(prompt);
+          closeTemplates();
+          setMake("chat");
+          setText(prompt);
         }}
       />
-
-      {/* The time here and where the people you work with are — a departures board. */}
-      <motion.div variants={listItem}>
-        <Block className="h-full min-h-56 p-5">
-          <BracketLabel>{t("الساعة")}</BracketLabel>
-          <div className="mt-2">
-            <MatrixClock cities={cities} onChange={changeCities} />
-          </div>
-        </Block>
-      </motion.div>
-
-      {/* This month's spending against the limit, when there is one. */}
-      <motion.div variants={listItem}>
-        <button onClick={() => navigate("/settings?tab=usage")} className="block h-full w-full text-start">
-          <Block className="flex h-full min-h-56 flex-col p-5">
-            <BracketLabel>{t("هالشهر")}</BracketLabel>
-            <BigNumber value={usage?.month_usd ?? 0} decimals={2} prefix="$" size={44} className="mt-3" />
-            <p className="mt-1 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-              {usage?.monthly_budget_usd ? t("من حد {0}$ بالشهر", { 0: usage.monthly_budget_usd.toFixed(0) }) : t("ما في حد شهري — فيك تحطّ واحد")}
-            </p>
-            {usage?.monthly_budget_usd ? (
-              <LedBar value={Math.min(1, usage.month_usd / usage.monthly_budget_usd)} className="mt-auto pt-4" label={t("الصرف من الحد الشهري")} />
-            ) : (
-              <p className="mt-auto pt-4 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                {t("الإجمالي: {0}$", { 0: (usage?.total_usd ?? 0).toFixed(2) })}
-              </p>
-            )}
-          </Block>
-        </button>
-      </motion.div>
-
-      {/* Rafiq inside the other programs: the shortcut, and what it does with selected text. */}
-      <motion.div variants={listItem}>
-        <Block tone="alt" className="flex h-full min-h-56 flex-col p-5">
-          <BracketLabel>{t("من أي برنامج")}</BracketLabel>
-          <p className="mt-3 text-[17px] font-bold leading-snug" style={{ fontFamily: "var(--font-display)" }}>
-            {t("حدّد نص واكبس")}
-          </p>
-          {shortcut ? (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5" dir="ltr">
-              {shortcut.split("+").map((key, i) => (
-                <span key={i} className="num rounded-lg border px-2.5 py-1 text-xs font-semibold" style={{ borderColor: "var(--color-border)", background: "var(--color-surface)", borderBottomWidth: 3 }}>
-                  {key}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-              {t("الاختصار مطفي.")}
-            </p>
-          )}
-          <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-            {t("ترجم، صحّح، لخّص، أو رد على رسالة — بدون ما تترك البرنامج اللي فيه.")}
-          </p>
-          <button onClick={() => navigate("/settings?tab=general")} className="mt-auto pt-3 text-start text-xs font-medium hover:underline" style={{ color: "var(--color-ink)" }}>
-            {t("أوامرك الخاصة ←")}
-          </button>
-        </Block>
-      </motion.div>
-    </motion.div>
+    </div>
   );
 }
 

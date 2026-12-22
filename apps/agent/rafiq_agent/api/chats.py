@@ -20,6 +20,7 @@ from rafiq_agent.core.agent_runtime import load_settings
 from rafiq_agent.core.chat_service import (
     ChatError,
     ChatTurn,
+    active_ids,
     active_turn,
     fallback_of,
     provider_for,
@@ -102,6 +103,13 @@ async def list_chats(
         summary.streaming = active_turn(chat.id) is not None
         out.append(summary)
     return out
+
+
+@router.get("/active")
+async def active_chats() -> dict[str, list[str]]:
+    """The chats writing a reply right now: what the app asks every few seconds, instead of
+    the whole list."""
+    return {"ids": active_ids()}
 
 
 @router.get("/search", response_model=list[ChatSearchOut])
@@ -408,6 +416,7 @@ async def fork_chat(
         title=tr("نسخة: {0}", chat.title)[:120],
         model_id=chat.model_id,
         working_dir=chat.working_dir,
+        workspace_id=chat.workspace_id,
         settings=chat.settings,
         mode=chat.mode,
         # The summary only describes turns that were kept whole; a partial copy re-summarises.
@@ -426,6 +435,7 @@ async def fork_chat(
                 model_id=m.model_id,
                 parts=m.parts,
                 attachments=m.attachments,
+                usage=m.usage,
                 # A copy of the conversation keeps what was starred in it.
                 bookmarked_at=m.bookmarked_at,
                 created_at=m.created_at,

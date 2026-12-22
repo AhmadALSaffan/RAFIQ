@@ -102,6 +102,7 @@ class ChatMessageOut(BaseModel):
     parts: list[dict[str, Any]] | None = None
     attachments: list[dict[str, Any]] | None = None
     bookmarked_at: datetime | None = None
+    usage: dict[str, Any] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

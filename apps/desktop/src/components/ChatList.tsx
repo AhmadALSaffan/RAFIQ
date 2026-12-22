@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "./ui";
 import { AnimatePresence, motion } from "motion/react";
 import type { ChatSearchResult, ChatSummary, LlmModel } from "../lib/types";
 import { searchChats } from "../lib/api";
 import { easeOutExpo, snappy } from "../lib/motion";
-import { timeAgo } from "../lib/time";
+import { parseUtc, timeAgo } from "../lib/time";
 import { folderName } from "../lib/folders";
 import { fieldDir } from "../lib/bidi";
 import { BrandMark } from "./BrandMark";
@@ -14,15 +14,16 @@ import { useElementMenu } from "./ContextMenu";
 
 import { t } from "../i18n";
 import { Skeleton } from "./easy/skeleton";
-/** Buckets conversations the way the user thinks about them: pinned first, then recency. */
-function bucketOf(chat: ChatSummary, now: number): string {
+/** Buckets conversations the way the user thinks about them: pinned first, then by the
+ *  calendar ("today" starts at midnight, not 24 hours ago). */
+export function bucketOf(chat: Pick<ChatSummary, "pinned" | "updated_at">, now: Date = new Date()): string {
   if (chat.pinned) return t("مثبّتة");
-  const age = now - new Date(chat.updated_at).getTime();
-  const day = 86_400_000;
-  if (age < day) return t("اليوم");
-  if (age < 2 * day) return t("أمس");
-  if (age < 7 * day) return t("آخر ٧ أيام");
-  if (age < 30 * day) return t("آخر ٣٠ يوم");
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(parseUtc(chat.updated_at))) / 86_400_000);
+  if (days <= 0) return t("اليوم");
+  if (days === 1) return t("أمس");
+  if (days < 7) return t("آخر ٧ أيام");
+  if (days < 30) return t("آخر ٣٠ يوم");
   return t("أقدم");
 }
 
@@ -32,6 +33,20 @@ const ORDER = [t("مثبّتة"), t("اليوم"), t("أمس"), t("آخر ٧ أ�
 // character only narrows the titles already on screen.
 const DEEP_SEARCH_FROM = 2;
 const DEBOUNCE_MS = 220;
+/** Rows drawn at first, and added each time the end comes near: hundreds of chats don't cost
+ *  more than the ones on screen. */
+const BATCH = 40;
+const NO_MODELS: LlmModel[] = [];
+
+/** What a row can do; one object for the whole list, so a row is only drawn again for itself. */
+interface RowActs {
+  open: (id: string) => void;
+  startRename: (id: string) => void;
+  rename: (chat: ChatSummary, title: string) => void;
+  pin: (id: string, pinned: boolean) => void;
+  archive: (id: string, archived: boolean) => void;
+  remove: (id: string) => void;
+}
 
 /** Looks inside the messages as the user types; the newest query wins, older ones are dropped. */
 function useChatSearch(query: string, workspaceId?: string | null, refreshKey?: unknown) {
@@ -88,9 +103,10 @@ function Marked({ text, marks }: { text: string; marks: [number, number][] }) {
   return <>{pieces}</>;
 }
 
-export function ChatList({
+/** Drawn only when the list itself changes: words arriving in a chat don't touch it. */
+export const ChatList = memo(function ChatList({
   chats,
-  models,
+  models = NO_MODELS,
   activeId,
   loading = false,
   onNew,
@@ -104,7 +120,7 @@ export function ChatList({
   workspaceId,
 }: {
   chats: ChatSummary[];
-  models: LlmModel[];
+  models?: LlmModel[];
   activeId?: string;
   loading?: boolean;
   onNew: () => void;
@@ -123,7 +139,6 @@ export function ChatList({
   const [query, setQuery] = useState("");
   // A new or deleted chat changes what a search should find, so it searches again.
   const { deep, results, searching } = useChatSearch(query, workspaceId, chats.length);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   // The archive is its own view of the same list: out of the way, one click to reach.
   const [view, setView] = useState<"chats" | "archive">("chats");
@@ -136,42 +151,60 @@ export function ChatList({
     if (view === "archive" && archived.length === 0) setView("chats");
   }, [view, archived.length]);
 
-  const groups = useMemo(() => {
-    const now = Date.now();
+  const now = useMinute();
+  const matched = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matched = q ? active.filter((c) => c.title.toLowerCase().includes(q)) : active;
-    const map = new Map<string, ChatSummary[]>();
-    for (const chat of matched) {
-      const bucket = bucketOf(chat, now);
-      map.set(bucket, [...(map.get(bucket) ?? []), chat]);
-    }
-    return ORDER.filter((name) => map.has(name)).map((name) => ({ name, items: map.get(name)! }));
+    return q ? active.filter((c) => c.title.toLowerCase().includes(q)) : active;
   }, [active, query]);
+  const shownIn = view === "archive" ? archived : matched;
 
-  const row = (chat: ChatSummary, i: number) => (
-    <Row
-      key={chat.id}
-      chat={chat}
-      index={i}
-      model={models.find((m) => m.id === chat.model_id)}
-      active={chat.id === activeId}
-      renaming={renaming === chat.id}
-      confirming={confirming === chat.id}
-      archivedView={Boolean(chat.archived_at)}
-      onOpen={() => onOpen(chat.id)}
-      onStartRename={() => {
-        setConfirming(null);
-        setRenaming(chat.id);
-      }}
-      onRename={(title) => {
+  // More rows join as the end of the list comes near.
+  const [limit, setLimit] = useState(BATCH);
+  const scroller = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const more = shownIn.length > limit;
+  useEffect(() => {
+    if (!more || !end.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((seen) => seen.some((e) => e.isIntersecting) && setLimit((n) => n + BATCH), { root: scroller.current, rootMargin: "600px" });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [more, limit]);
+
+  const groups = useMemo(() => {
+    const today = new Date(now);
+    const map = new Map<string, { count: number; items: ChatSummary[] }>();
+    matched.forEach((chat, i) => {
+      const name = bucketOf(chat, today);
+      const group = map.get(name) ?? { count: 0, items: [] };
+      group.count += 1;
+      if (i < limit) group.items.push(chat);
+      map.set(name, group);
+    });
+    return ORDER.filter((name) => map.get(name)?.items.length).map((name) => ({ name, ...map.get(name)! }));
+  }, [matched, now, limit]);
+
+  const modelOf = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
+  const latest = useRef({ onOpen, onRename, onPin, onArchive, onDelete });
+  useLayoutEffect(() => {
+    latest.current = { onOpen, onRename, onPin, onArchive, onDelete };
+  });
+  const acts = useMemo<RowActs>(
+    () => ({
+      open: (id) => latest.current.onOpen(id),
+      startRename: setRenaming,
+      rename: (chat, title) => {
         setRenaming(null);
-        if (title.trim() && title.trim() !== chat.title) onRename(chat.id, title.trim());
-      }}
-      onPin={() => onPin(chat.id, !chat.pinned)}
-      onArchive={() => onArchive(chat.id, !chat.archived_at)}
-      onDelete={() => (confirming === chat.id ? onDelete(chat.id) : setConfirming(chat.id))}
-      onLeave={() => confirming === chat.id && setConfirming(null)}
-    />
+        if (title.trim() && title.trim() !== chat.title) latest.current.onRename(chat.id, title.trim());
+      },
+      pin: (id, pinned) => latest.current.onPin(id, pinned),
+      archive: (id, archived) => latest.current.onArchive(id, archived),
+      remove: (id) => latest.current.onDelete(id),
+    }),
+    [],
+  );
+
+  const row = (chat: ChatSummary) => (
+    <Row key={chat.id} chat={chat} model={chat.model_id ? modelOf.get(chat.model_id) : undefined} active={chat.id === activeId} renaming={renaming === chat.id} acts={acts} now={now} />
   );
 
   return (
@@ -187,7 +220,7 @@ export function ChatList({
             onClick={onNew}
             aria-label={t("محادثة جديدة")}
             title={t("محادثة جديدة")}
-            className="flex h-8 w-8 items-center justify-center rounded-full transition-[filter] hover:brightness-110"
+            className="flex h-8 w-8 items-center justify-center rounded-[8px] transition-[filter] hover:brightness-110"
             style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
           >
             <PlusIcon className="h-4 w-4" />
@@ -227,7 +260,7 @@ export function ChatList({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {loading && chats.length === 0 && (
           <div className="flex flex-col gap-2 px-1">
             {[0, 1, 2, 3].map((i) => (
@@ -252,14 +285,14 @@ export function ChatList({
               className="sticky top-0 z-10 px-2 py-1.5 text-[11px] backdrop-blur"
               style={{ color: "var(--color-ink-muted)", background: "color-mix(in oklch, var(--color-surface) 88%, transparent)" }}
             >
-              ( {t("الأرشيف")} )
+              {t("الأرشيف")}
               <span className="num ms-1">{archived.length}</span>
             </h3>
             <p className="px-2 pb-2 text-[11px] leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
               {t("مخفية عن القائمة بس البحث بيلاقيها. أي رسالة جديدة فيها بترجّعها.")}
             </p>
             <ul>
-              <AnimatePresence initial={false}>{archived.map(row)}</AnimatePresence>
+              <AnimatePresence initial={false}>{archived.slice(0, limit).map(row)}</AnimatePresence>
             </ul>
           </section>
         )}
@@ -270,14 +303,16 @@ export function ChatList({
               className="sticky top-0 z-10 px-2 py-1.5 text-[11px] backdrop-blur"
               style={{ color: "var(--color-ink-muted)", background: "color-mix(in oklch, var(--color-surface) 88%, transparent)" }}
             >
-              ( {group.name} )
-              <span className="num ms-1">{group.items.length}</span>
+              {group.name}
+              <span className="num ms-1">{group.count}</span>
             </h3>
             <ul>
               <AnimatePresence initial={false}>{group.items.map(row)}</AnimatePresence>
             </ul>
           </section>
         ))}
+
+        {!deep && more && <div ref={end} className="h-px" />}
 
         {!deep && view === "chats" && !loading && active.length === 0 && (
           <div className="px-1 py-2">
@@ -307,6 +342,16 @@ export function ChatList({
       )}
     </aside>
   );
+});
+
+/** Now, moving on once a minute, so "5 minutes ago" doesn't stay at 5. */
+function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
 }
 
 function SearchResults({
@@ -332,11 +377,9 @@ function SearchResults({
         {t("نتائج البحث")}
         {results && <span className="tabular-nums opacity-60">{results.length}</span>}
         {searching && (
-          <motion.span
-            className="ms-auto h-1.5 w-1.5 rounded-full"
+          <span
+            className="loop-fade ms-auto h-1.5 w-1.5 rounded-full"
             style={{ background: "var(--color-accent)" }}
-            animate={{ opacity: [1, 0.3, 1] }}
-            transition={{ duration: 1, repeat: Infinity, ease: "easeInOut" }}
             aria-label={t("عم يدوّر…")}
           />
         )}
@@ -418,44 +461,34 @@ function SearchResults({
   );
 }
 
-function Row({
+const Row = memo(function Row({
   chat,
-  index,
   model,
   active,
   renaming,
-  confirming,
-  archivedView,
-  onOpen,
-  onStartRename,
-  onRename,
-  onPin,
-  onArchive,
-  onDelete,
-  onLeave,
+  acts,
 }: {
   chat: ChatSummary;
-  index: number;
   model?: LlmModel;
   active: boolean;
   renaming: boolean;
-  confirming: boolean;
-  /** Shown in the archive: "bring back" instead of pin and archive. */
-  archivedView: boolean;
-  onOpen: () => void;
-  onStartRename: () => void;
-  onRename: (title: string) => void;
-  onPin: () => void;
-  onArchive: () => void;
-  onDelete: () => void;
-  onLeave: () => void;
+  acts: RowActs;
+  /** Only here to draw the row again when a minute has passed. */
+  now: number;
 }) {
+  // Shown in the archive: "bring back" instead of pin and archive.
+  const archivedView = Boolean(chat.archived_at);
+  const onOpen = () => acts.open(chat.id);
+  const onStartRename = () => acts.startRename(chat.id);
+  const onRename = (title: string) => acts.rename(chat, title);
+  const onPin = () => acts.pin(chat.id, !chat.pinned);
+  const onArchive = () => acts.archive(chat.id, !chat.archived_at);
+  const onDelete = () => acts.remove(chat.id);
   const input = useRef<HTMLInputElement>(null);
   const menu = useElementMenu();
 
   return (
     <motion.li
-      layout="position"
       onContextMenu={menu(() => [
         { id: "open", label: t("افتح المحادثة"), onSelect: onOpen },
         ...(archivedView
@@ -467,11 +500,10 @@ function Row({
         { id: "rename", label: t("إعادة تسمية"), onSelect: onStartRename },
         { id: "delete", label: t("احذف المحادثة"), onSelect: onDelete, danger: true },
       ])}
-      initial={{ opacity: 0, x: 10 }}
-      animate={{ opacity: 1, x: 0, transition: { duration: 0.25, delay: Math.min(index, 8) * 0.02, ease: easeOutExpo } }}
-      exit={{ opacity: 0, x: -10, height: 0, transition: { duration: 0.18 } }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1, transition: { duration: 0.2, ease: easeOutExpo } }}
+      exit={{ opacity: 0, height: 0, transition: { duration: 0.18 } }}
       className="group relative"
-      onMouseLeave={onLeave}
     >
       {active && (
         <motion.span
@@ -516,11 +548,9 @@ function Row({
               <TokenText text={chat.title} />
             </span>
             {chat.streaming && (
-              <motion.span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
+              <span
+                className="loop-fade h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{ background: "var(--color-accent)" }}
-                animate={{ opacity: [1, 0.3, 1] }}
-                transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
                 title={t("عم يكتب رد…")}
                 aria-label={t("عم يكتب رد…")}
               />
@@ -554,9 +584,7 @@ function Row({
 
       {!renaming && (
         <span
-          className={`absolute end-1.5 top-1.5 flex items-center gap-0.5 rounded-full p-0.5 transition-opacity ${
-            confirming ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-          }`}
+          className="absolute end-1.5 top-1.5 flex items-center gap-0.5 rounded-[10px] p-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
           style={{ background: "var(--color-surface-2)" }}
         >
           {!archivedView && (
@@ -570,26 +598,24 @@ function Row({
           <Action label={archivedView ? t("رجّعها من الأرشيف") : t("أرشف")} onClick={onArchive}>
             <ArchiveIcon className="h-3.5 w-3.5" />
           </Action>
-          <Action label={confirming ? t("اضغط مرة ثانية للحذف") : t("حذف")} onClick={onDelete} danger={confirming}>
+          <Action label={t("حذف")} onClick={onDelete}>
             <TrashIcon className="h-3.5 w-3.5" />
           </Action>
         </span>
       )}
     </motion.li>
   );
-}
+});
 
 function Action({
   label,
   onClick,
   children,
-  danger = false,
   active = false,
 }: {
   label: string;
   onClick: () => void;
   children: React.ReactNode;
-  danger?: boolean;
   active?: boolean;
 }) {
   return (
@@ -603,8 +629,7 @@ function Action({
       title={label}
       className="rounded p-1 transition-colors hover:bg-[var(--color-surface)]"
       style={{
-        color: danger ? "white" : active ? "var(--color-ink)" : "var(--color-ink-muted)",
-        background: danger ? "var(--color-danger)" : "transparent",
+        color: active ? "var(--color-ink)" : "var(--color-ink-muted)",
       }}
     >
       {children}

@@ -107,8 +107,10 @@ export const ScenePlayer = forwardRef<ScenePlayerHandle, Props>(function ScenePl
     if (ctx) e.draw(ctx, Math.max(0, Math.min(comp.duration - 1e-4, t)), pw / comp.width);
   };
 
-  // Still frames: redraw when the time, the size or the scene changes.
+  // Still frames: redraw when the time, the size or the scene changes. While playing, 3D
+  // skips its slowest finishing (supersampling, motion-blur samples); a paused frame has it.
   useEffect(() => {
+    if (engine.current) engine.current.live = playing;
     if (!playing) void draw(time);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [time, size, ready, playing]);

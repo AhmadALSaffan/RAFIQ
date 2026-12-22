@@ -358,7 +358,7 @@ export function Transport({
   onSeek: (seconds: number) => void;
 }) {
   const frame = 1 / fps;
-  const button = "flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-[var(--color-surface-2)]";
+  const button = "flex h-9 w-9 items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--color-surface-2)]";
   return (
     <div className="flex items-center gap-3" dir="ltr">
       <div className="flex items-center gap-1">
@@ -369,7 +369,7 @@ export function Transport({
         </button>
         <motion.button
           whileTap={{ scale: 0.9 }}
-          className="flex h-10 w-10 items-center justify-center rounded-full"
+          className="flex h-10 w-10 items-center justify-center rounded-[8px]"
           style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
           onClick={() => onPlay(!playing)}
           aria-label={playing ? t("وقّف") : t("شغّل")}
@@ -413,13 +413,13 @@ export function LintBadge({ issues, open, onToggle }: { issues: LintIssue[]; ope
     <button
       onClick={onToggle}
       aria-expanded={open}
-      className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+      className="flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
       style={{
         borderColor: "var(--color-border)",
         color: clean ? "var(--color-success)" : errors ? "var(--color-danger)" : "var(--color-pending)",
       }}
     >
-      <span style={{ color: "var(--color-ink-muted)" }}>( {t("فحص")} )</span>
+      <span style={{ color: "var(--color-ink-muted)" }}>{t("فحص")}</span>
       {clean ? <CheckCircleIcon className="h-3.5 w-3.5" /> : <AlertIcon className="h-3.5 w-3.5" />}
       <span className="num">{clean ? "" : issues.length}</span>
     </button>
@@ -438,7 +438,7 @@ export function LintPanel({ issues, onJump, onClose }: { issues: LintIssue[]; on
     >
       <div className="flex items-center justify-between px-3.5 py-2.5">
         <BracketLabel>{t("فحص")}</BracketLabel>
-        <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-1 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+        <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-[8px] p-1 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
           <XIcon className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -452,7 +452,7 @@ export function LintPanel({ issues, onJump, onClose }: { issues: LintIssue[]; on
             <li key={`${issue.code}-${i}`} className="border-t" style={{ borderColor: "var(--color-border)" }}>
               <button onClick={() => onJump(issue)} className="flex w-full items-start gap-3 px-3.5 py-2.5 text-start transition-colors hover:bg-[var(--color-surface-2)]">
                 <span
-                  className="num mt-0.5 shrink-0 rounded-full px-1.5 text-[10px]"
+                  className="num mt-0.5 shrink-0 rounded-[8px] px-1.5 text-[10px]"
                   style={{ background: issue.severity === "error" ? "var(--color-danger)" : "var(--color-pending)", color: "#fff" }}
                   dir="ltr"
                 >
@@ -592,7 +592,7 @@ export function ExportDialog({
     >
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-extrabold">{t("تصدير")}</h2>
-        <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+        <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
           <XIcon className="h-4 w-4" />
         </button>
       </div>
@@ -609,10 +609,10 @@ export function ExportDialog({
                     key={item.id}
                     disabled={running || item.off}
                     onClick={() => onChange({ ...value, [group.key]: group.key === "fps" ? Number(item.id) : item.id } as ExportSettings)}
-                    className="relative rounded-full border px-3 py-1.5 text-xs transition-colors disabled:opacity-40"
+                    className="relative rounded-[8px] border px-3 py-1.5 text-xs transition-colors disabled:opacity-40"
                     style={{ borderColor: on ? "var(--color-inverse)" : "var(--color-border)", color: on ? "var(--color-on-inverse)" : "var(--color-ink)" }}
                   >
-                    {on && <motion.span layoutId={`export-${group.key}`} className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
+                    {on && <motion.span layoutId={`export-${group.key}`} className="absolute inset-0 rounded-[8px]" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
                     <span className="num relative">{item.label}</span>
                   </button>
                 );

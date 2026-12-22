@@ -194,7 +194,7 @@ export function HistoryPane({
                 </option>
               ))}
           </select>
-          <div className="flex items-center gap-0.5 rounded-full p-0.5" style={{ background: "var(--color-surface-2)" }}>
+          <div className="flex items-center gap-0.5 rounded-[8px] p-0.5" style={{ background: "var(--color-surface-2)" }}>
             {(["side", "changes"] as Mode[]).map((key) => (
               <button
                 key={key}

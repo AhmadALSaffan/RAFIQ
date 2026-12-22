@@ -166,6 +166,65 @@ and give each piece the material its real surface has.
 - **Motion:** things arrive (`rise`, `pop`, `assemble` with a `stagger`), then live
   (`float`, `turntable`, a slow camera). One idea per shot.
 
+### Documentaries: shots, not hand-built 3D
+
+For a space, science or history film, build it **shot by shot with `motion_shot`** — one call
+per shot, a few fields each; the tool fetches the real model, maps and star sky and builds a
+tested photoreal scene:
+
+| shot | what it shows | fields |
+|---|---|---|
+| `title` | a title over the real Milky Way | `title`, `subcaption` |
+| `archive` | a real photo or archive video, slow push, caption | `asset`, `caption`, `push`, `from` |
+| `probe_recede` | the probe facing us, a planet behind, drifting away | `probe`, `planet`, `caption` |
+| `flyby` | a planet slides past, the probe in front, a camera flash | `probe`, `planet`, `caption` |
+| `photo_to_planet` | dive into a point of a real photo, it becomes the 3D planet | `asset`, `point`, `planet`, `caption` |
+| `signal` | a pulse between Earth and the probe (labelled a visualization) | `probe`, `planet`, `caption` |
+| `counter` | a number counting up over the stars | `from`, `to`, `unit`, `caption` |
+
+Real media first: `motion_fetch_nasa` (`query`, `media` image|video → a list; again with
+`pick`) for launches, the probe's own photos, mission control. Build **every** shot of the
+brief, to the end — empty time is refused at render (M020), and so is fetched media left
+unused (M021) or a real machine built from boxes (M022). Look with draft frames
+(`motion_render_frames`), and render only when the user asks.
+
+### Photoreal (when the user wants it to look real)
+
+Set `"quality": "high"`: the renderer then finishes every frame like a camera — ambient
+occlusion (contact shadows), HDR bloom (only real highlights glow), depth of field, motion
+blur, grading. Then:
+
+- **Light from a real place:** `"environment": {"map": "<asset>"}` with a 360° panorama
+  (equirectangular, 2:1 — fetch one with `motion_fetch_image`, `search: "… hdri
+  equirectangular"`): it lights, reflects and shows behind the scene (`background: false`
+  keeps only the light, `blur` 0.2–0.6 softens the backdrop). Daylight outdoors:
+  `"environment": {"preset": "sky", "sun": [30, 210], "background": true}` — the default
+  key light then comes from that sun.
+- **Real machines:** a spacecraft, rover, telescope, station → `motion_fetch_model`
+  (`query`: «Voyager», «Cassini», «James Webb»…) and `{ "kind": "model", "asset": "voyager",
+  "size": 3.5 }` — NASA's own detailed model, never boxes and cylinders. Turn it with
+  `keyframes.rotation`; the camera drifts past slowly.
+- **Space:** `environment: { "preset": "night", "intensity": 0.02 }`, ONE strong `key` as
+  the sun (intensity 6–7, `shadow`), no fill, no ambient — the night side stays black. The
+  sun itself: a small `glow` sphere far away in the light's direction (it blooms). Stars:
+  `particles` `shape: "shell"`, `radius` 150, `size` 0.3, `count` 12000, 4–5 star colours.
+  A planet: `sphere` with `segments` 160, `texture` (8k day map), `atmosphere` (its sky
+  colour: Earth "#4f9bff" — a sun-lit rim and haze), `material.emissiveMap` (city lights:
+  shown only on the night side), `roughnessMap` (shiny oceans); clouds as a second sphere
+  1% bigger, white, `material: { "preset": "matte", "alphaMap": "<cloud map>" }`.
+  Spacecraft foil: `material: "foil"` (crinkled gold insulation).
+- **Materials:** nothing pure white or pure black (white paint is ~#e8e6e1); metals
+  `roughness` 0.2–0.45, not 0; give surfaces a `bumpMap`/`roughnessMap` when you have one.
+- **Finish:** `"tone": "agx"` (natural highlights), `post.grade` {`look`: `cinematic`,
+  `documentary`, `teal-orange`, `warm-film`, `cool-night`, `bleach-bypass`} and small
+  tweaks (`contrast`, `saturation`, `warmth`), `post.dof` {`focus`: the subject's id,
+  `amount` 0.3–0.6} for a lens look, `post.motionBlur` 0.5 for anything moving fast,
+  `bloom` 0.4–0.8 with `bloomThreshold` ~1 so only real highlights glow, `vignette` 0.25,
+  `grain` 0.05, `chroma` 0.2.
+- **`quality: "ultra"`** for the final export of a hero shot (2× supersampling, 12-sample
+  motion blur): slower to render (about 5× a `high` frame). Without `quality` it's `standard`:
+  the plain, fast render (stylised titles and logos are fine with it).
+
 ## Scene templates
 
 **A night city** (towers rising, a flyover, lit windows):
@@ -173,7 +232,7 @@ and give each piece the material its real surface has.
 ```json
 { "id": "city3d", "type": "scene3d", "start": 0, "end": 10,
   "scene3d": {
-    "environment": { "preset": "night", "intensity": 0.6 },
+    "quality": "high", "environment": { "preset": "night", "intensity": 0.6 },
     "background": { "type": "linear", "angle": 180, "stops": [{ "at": 0, "color": "#0a1030" }, { "at": 1, "color": "#3a2346" }] },
     "fog": { "color": "#1b1840", "near": 18, "far": 48 },
     "camera": { "fov": 40, "keyframes": {
@@ -223,6 +282,8 @@ per patch:
 | it looks like grey boxes | ready-made things instead of boxes; real colours and materials per part; `radius` on boxes |
 | nothing moves | a camera `orbit` or keyframed flyover; `animate` with a `stagger` |
 | too bright, washed out | `"exposure": 0.7`, less `bloom`, darker façades at night |
+| flat, CG-looking, plastic | `"quality": "high"`, `"tone": "agx"`, an `environment.map` or `"sky"`, `post.grade` {look: "cinematic"}, `dof` on the subject, real texture maps, no pure white |
+| a picture link fails (404) | call `motion_fetch_image` again with `search` (English words): it finds and fetches the closest image itself |
 | the ground ends in a hard line | `fog` the colour of the horizon |
 | Arabic letters look broken | one line, `split` only `"words"` (never `"letters"` for Arabic) |
 | the scene is slow to draw | fewer `rows`/`cols` in a city (8×8 is plenty), fewer particles |

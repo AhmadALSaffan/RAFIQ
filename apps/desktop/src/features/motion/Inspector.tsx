@@ -18,6 +18,7 @@ import { MATERIAL_LABELS, MOOD_LABELS, MOVE_LABELS, RECIPE_LABELS, RECIPE_USES }
 import { ColorField, SolidPicker } from "./ColorField";
 import { duplicateLayerOps, layerLabel, moveLayerOps, removeLayerOps, setField, type Op } from "./sceneEdit";
 import { roving } from "../../lib/keyboard";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 export const PRESET_GROUPS: { label: string; presets: PresetName[] }[] = [
   { label: t("دخول"), presets: ["fadeIn", "fadeUp", "fadeDown", "slideIn", "scaleIn", "pop", "bounceIn", "blurIn", "rotateIn", "maskReveal", "wipe", "drawOn"] },
@@ -127,7 +128,7 @@ function Chips<T extends string>({ items, value, onPick, label = (x: T) => x }: 
             key={item}
             type="button"
             onClick={() => onPick(item)}
-            className="rounded-full border px-2.5 py-1 text-[11px]"
+            className="rounded-[8px] border px-2.5 py-1 text-[11px]"
             style={{ borderColor: on ? "var(--color-inverse)" : "var(--color-border)", background: on ? "var(--color-inverse)" : "transparent", color: on ? "var(--color-on-inverse)" : "var(--color-ink)" }}
           >
             {label(item)}
@@ -186,7 +187,7 @@ export function Inspector({
   const textual = layer.type === "text" || layer.type === "captions";
   const picture = layer.type === "video" || layer.type === "image";
 
-  const iconButton = "rounded-full p-1.5 hover:bg-[var(--color-surface-2)]";
+  const iconButton = "rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]";
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
       <div className="flex flex-col gap-2">
@@ -253,7 +254,7 @@ export function Inspector({
       {textual && (
         <Section title={t("النص")}>
           {layer.type === "text" && (
-            <textarea
+            <AutoTextarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               onBlur={() => text !== (layer.text ?? "") && set("text", text, t("غيّرت نص {id}", { id }))}
@@ -409,7 +410,7 @@ export function Inspector({
             <Field label={t("الحواف (من سلّم الـ kit)")}>
               <div className="flex gap-1">
                 {kit.radius.map((r, i) => (
-                  <button key={i} type="button" onClick={() => set("radius", i, t("غيّرت حواف {id}", { id }))} className="num rounded-full border px-2.5 py-1 text-[11px]" style={{ borderColor: (layer.radius ?? 0) === i ? "var(--color-inverse)" : "var(--color-border)" }}>
+                  <button key={i} type="button" onClick={() => set("radius", i, t("غيّرت حواف {id}", { id }))} className="num rounded-[8px] border px-2.5 py-1 text-[11px]" style={{ borderColor: (layer.radius ?? 0) === i ? "var(--color-inverse)" : "var(--color-border)" }}>
                     {r >= 999 ? "◯" : r}
                   </button>
                 ))}
@@ -456,7 +457,7 @@ export function Inspector({
             <div className="flex flex-wrap gap-1">
               <Chips items={["cover", "contain"] as const} value={layer.fit ?? "cover"} onPick={(f) => set("fit", f, t("غيّرت ملاءمة {id}", { id }))} />
               {scene.composition.width < scene.composition.height && (
-                <button type="button" onClick={() => set("crop", { x: 0.34, y: 0, w: 0.32, h: 1 }, t("قصّيت {id} لـ 9:16", { id }))} className="rounded-full border px-2.5 py-1 text-[11px]" style={inputStyle}>
+                <button type="button" onClick={() => set("crop", { x: 0.34, y: 0, w: 0.32, h: 1 }, t("قصّيت {id} لـ 9:16", { id }))} className="rounded-[8px] border px-2.5 py-1 text-[11px]" style={inputStyle}>
                   {t("قص لـ 9:16")}
                 </button>
               )}
@@ -669,7 +670,7 @@ export function AnimationList({ layer, time, onChange }: { layer: Layer; time: n
           <Field label={t("المدة")}>
             <NumberInput value={a.duration} step={0.1} min={0.05} onCommit={(v) => onChange(animations.map((x, j) => (j === i ? { ...x, duration: v } : x)), t("غيّرت مدة حركة {id}", { id }))} />
           </Field>
-          <button type="button" aria-label={t("احذف")} className="mb-1 rounded-full p-1 hover:bg-[var(--color-surface)]" onClick={() => onChange(animations.filter((_, j) => j !== i), t("شلت حركة من {id}", { id }))}>
+          <button type="button" aria-label={t("احذف")} className="mb-1 rounded-[8px] p-1 hover:bg-[var(--color-surface)]" onClick={() => onChange(animations.filter((_, j) => j !== i), t("شلت حركة من {id}", { id }))}>
             <TrashIcon className="h-3.5 w-3.5" />
           </button>
           <div className="col-span-4 grid grid-cols-2 gap-1.5">
@@ -729,7 +730,7 @@ function Scene3DFields({ layer, onSet }: { layer: Layer; onSet: (value: Scene3D,
       </Field>
       {uses.text && (
         <Field label={uses.text === "lines" ? t("السطور (سطر بكل سطر)") : t("النص")}>
-          <textarea
+          <AutoTextarea
             value={text}
             rows={uses.text === "lines" ? 3 : 2}
             onChange={(e) => setText(e.target.value)}

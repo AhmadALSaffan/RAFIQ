@@ -32,25 +32,25 @@ https://github.com/user-attachments/assets/3da54706-52ca-4fb2-87bd-c5f5a4b4518c
 
 ---
 
-## What's new · v0.5.20
+## What's new · v0.6.0
 
 <!-- Every release: replace docs/whats-new/latest.webp with the release's picture (the same
      one the app's What's new dialog shows) and update the version, points and link below. -->
 
 <div align="center">
 
-<img src="docs/whats-new/latest.webp" width="80%" alt="Rafiq: a terminal that speaks Arabic">
+<img src="docs/whats-new/latest.webp" width="80%" alt="Rafiq 0.6.0: a whole new Rafiq">
 
 </div>
 
-**Your agent knows your files.**
-- **Per-agent knowledge bases:** attach local folders (Markdown and text) to an agent from its card on the Models page. It searches them, answers only from what it found, and cites every fact; another agent can't read them. See [RAG / Agent Knowledge Bases](#rag--agent-knowledge-bases).
-- **Citations that open the passage:** each citation is checked against what the search returned, then shown as a numbered link that opens the file at the cited lines (in VS Code at the line, when it's installed).
-- **Across languages:** an Arabic question finds an English passage, by words in both languages or by meaning (embeddings through Ollama on your computer or one of your agents; off by default).
-- **You see where text goes:** the Knowledge section and every answer say whether text stayed on your computer or went to a provider.
-- **Also in this update (from 0.5.19, the Mac-only release):** local models reply at once, speed under every reply, replies always in your message's language, and on the Mac: GitHub Copilot, the Rafiq account and phone, and changeable shortcuts.
+**A whole new Rafiq.**
+- **One design, every page:** home, chat, tasks, Creative Studio, work, models, notes and settings are redrawn in one style, light and dark.
+- **A home screen that starts anything:** one box for a chat, a document, a design, a video or a scheduled task, with your recent chats, documents and today's tasks under it.
+- **Faster, smoother chats:** steps fold into one line, files show as cards you can open, formulas are drawn, a reply that was cut off can go on, and what you haven't sent is kept.
+- **Realistic 3D films from a few words:** ready shots (space, places, products, launch videos) built from real skies, models, materials and planet maps.
+- **Models:** add one in three steps, and replace an expired key without setting the agent up again.
 
-Full notes: [v0.5.20](https://github.com/AhmadALSaffan/RAFIQ/releases/tag/v0.5.20) · every release: [Releases](https://github.com/AhmadALSaffan/RAFIQ/releases)
+Full notes: [v0.6.0](https://github.com/AhmadALSaffan/RAFIQ/releases/tag/v0.6.0) · every release: [Releases](https://github.com/AhmadALSaffan/RAFIQ/releases)
 
 ---
 
@@ -337,7 +337,7 @@ Run `Rafiq_<version>_x64-setup.exe`. It installs for the current user (no admini
 > ⚠️ The installer is not code-signed yet, so Windows SmartScreen may show a warning. Choose **More info → Run anyway**. You can check the download against `SHA256SUMS.txt` from the same release:
 >
 > ```powershell
-> Get-FileHash .\Rafiq_0.5.20_x64-setup.exe -Algorithm SHA256
+> Get-FileHash .\Rafiq_0.6.0_x64-setup.exe -Algorithm SHA256
 > ```
 
 **Only the terminal** (`rafiq`, no app): one line installs it for the current user, checks the
@@ -449,7 +449,7 @@ Rafiq/
 │   │   ├── src/
 │   │   │   ├── main.tsx · App.tsx        # entry and routes (anything else lands on the 404 page)
 │   │   │   ├── routes/                   # one file per page
-│   │   │   │   ├── HomePage.tsx          #   the day at a glance, ideas to start from, the world clock
+│   │   │   │   ├── HomePage.tsx          #   one box that starts anything, what you left, today's tasks, the world clock
 │   │   │   │   ├── QuickAsk.tsx          #   the box the global shortcut opens: selected text, quick actions
 │   │   │   │   ├── ModelsPage.tsx        #   providers, keys and sign-ins, model discovery
 │   │   │   │   ├── IntegrationsPage.tsx  #   the twelve trackers, rules, channels, the action log
@@ -460,7 +460,7 @@ Rafiq/
 │   │   │   │   └── AboutPage.tsx · GuidePage.tsx · DesignSystemPage.tsx
 │   │   │   ├── features/
 │   │   │   │   ├── chat/                 #   chat page, composer, transcript, activity panel, work status
-│   │   │   │   ├── tasks/                #   list, detail, new task, changes panel, templates, schedules
+│   │   │   │   ├── tasks/                #   list, detail, the new-task box, changes panel, templates, schedules
 │   │   │   │   ├── work/                 #   "My Work": list, board, issue panel, create issue, notices
 │   │   │   │   ├── integrations/         #   connect a tracker, account settings, rules, channels, log
 │   │   │   │   ├── design/               #   design skills, version history, identity builder, fonts
@@ -475,10 +475,10 @@ Rafiq/
 │   │   │   │   ├── CommandPalette.tsx    #   Ctrl+K
 │   │   │   │   ├── steps.tsx             #   tool cards and the permission card (with its diff)
 │   │   │   │   ├── notes/                #   the note editor (CodeMirror) and the rendered note
-│   │   │   │   ├── agent/                #   thought chain, file tree, commit summary, the globe
+│   │   │   │   ├── agent/                #   file tree, commit summary, the globe
 │   │   │   │   ├── arc/                  #   adapted from Arc UI: toasts, tabs, timeline, drawer, code block…
-│   │   │   │   ├── easy/                 #   adapted from EasyUI: gooey menu, breadcrumb, matrix clock,
-│   │   │   │   │                         #   skeleton, not-found, typewriter and rainbow buttons
+│   │   │   │   ├── easy/                 #   adapted from EasyUI: breadcrumb, matrix clock,
+│   │   │   │   │                         #   skeleton, typewriter and rainbow buttons
 │   │   │   │   └── …                     #   Markdown, DiffView, Illustration, brand blocks, icons
 │   │   │   ├── lib/                      # api/ (one module per domain), types, quickAsk, feedback,
 │   │   │   │                             #   permissions, issueNotices, bidi, noteBidi, whatsNew, time, theme
@@ -517,7 +517,7 @@ Rafiq/
 │       │   ├── llm/                      # LiteLLM · Copilot SDK · ChatGPT plan (Responses API) · discovery ·
 │       │   │                             #   presets · resilience · pricing · usage
 │       │   ├── auth/                     # API keys and account sign-in (GitHub Copilot, OpenRouter, ChatGPT)
-│       │   ├── motion/                   # scenes, checks, export, fonts, media
+│       │   ├── motion/                   # scenes, checks, export, fonts, media, ready film shots, the asset library
 │       │   ├── mcp_bridge.py · mcp_oauth.py
 │       │   ├── skills/ · schemas/ · storage/ · data/
 │       │   └── i18n.py · locales.py      # the agent speaks the UI's language too

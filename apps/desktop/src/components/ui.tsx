@@ -1,21 +1,23 @@
 import { AnimatePresence, motion, type HTMLMotionProps } from "motion/react";
 import type { ReactNode } from "react";
 import { easeOutExpo, pressable } from "../lib/motion";
+import { t } from "../i18n";
 import { Illustration, type Scene } from "./Illustration";
 
 /**
- * primary — solid ink, the everyday "do it" button.
+ * primary — a filled button in bold, the everyday "do it".
  * accent  — orange; only the one action a screen is for (send, start, export).
- * soft    — a quiet filled button; ghost — text only; danger — outlined red.
+ * soft    — the same, quieter; ghost — text only; danger — red.
+ * The fills are the ink thinned, so a button shows on any box it stands in.
  */
 type ButtonVariant = "primary" | "accent" | "soft" | "ghost" | "danger";
 
 const variantStyle: Record<ButtonVariant, React.CSSProperties> = {
-  primary: { background: "var(--color-inverse)", color: "var(--color-on-inverse)" },
-  accent: { background: "var(--color-accent)", color: "var(--color-accent-ink)" },
-  soft: { background: "var(--color-surface-2)", color: "var(--color-ink)" },
+  primary: { background: "color-mix(in oklch, var(--color-ink) 13%, transparent)", color: "var(--color-ink)", fontWeight: 600 },
+  accent: { background: "var(--color-accent)", color: "var(--color-accent-ink)", fontWeight: 600 },
+  soft: { background: "color-mix(in oklch, var(--color-ink) 7%, transparent)", color: "var(--color-ink)" },
   ghost: { color: "var(--color-ink-muted)" },
-  danger: { border: "1px solid var(--color-danger)", color: "var(--color-danger)" },
+  danger: { background: "color-mix(in oklch, var(--color-danger) 14%, transparent)", color: "var(--color-danger)" },
 };
 
 export function Button({
@@ -29,8 +31,8 @@ export function Button({
   return (
     <motion.button
       {...(disabled ? {} : pressable)}
-      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 py-2 text-sm font-medium transition-[opacity,background-color,filter] disabled:cursor-not-allowed disabled:opacity-45 ${
-        variant === "ghost" ? "hover:bg-[var(--color-surface-2)]" : variant === "soft" ? "hover:bg-[var(--color-border)]" : "enabled:hover:brightness-110"
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-[7px] text-[13px] font-medium leading-5 transition-[opacity,background-color,filter] disabled:cursor-not-allowed disabled:opacity-45 ${
+        variant === "ghost" ? "btn-ghost" : "enabled:hover:brightness-110"
       } ${className}`}
       style={{ ...variantStyle[variant], ...style }}
       {...rest}
@@ -80,22 +82,17 @@ export function EmptyState({
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: easeOutExpo } }}
-      className={`relative flex flex-col items-center overflow-hidden rounded-2xl text-center ${compact ? "gap-2 px-4 py-6" : "gap-3 px-6 py-14"}`}
-      style={{ background: "var(--color-surface-2)" }}
+      className={`relative flex flex-col items-center overflow-hidden text-center ${compact ? "gap-2 px-4 py-6" : "gap-3 px-6 py-14"}`}
     >
       {scene ? (
-        <motion.div animate={{ y: [0, -4, 0] }} transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}>
-          <Illustration scene={scene} size={compact ? 96 : 150} />
-        </motion.div>
+        <Illustration scene={scene} size={compact ? 96 : 150} />
       ) : (
-        <motion.div
-          animate={{ y: [0, -4, 0] }}
-          transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
-          className="flex h-14 w-14 items-center justify-center rounded-full [&>svg]:h-6 [&>svg]:w-6"
-          style={{ background: "var(--color-surface)", color: "var(--color-ink)" }}
+        <div
+          className="flex h-14 w-14 items-center justify-center rounded-[10px] [&>svg]:h-6 [&>svg]:w-6"
+          style={{ background: "var(--color-surface-2)", color: "var(--color-ink)" }}
         >
           {icon}
-        </motion.div>
+        </div>
       )}
       {title && (
         <p className="text-base font-bold" style={{ fontFamily: "var(--font-display)" }}>
@@ -107,6 +104,25 @@ export function EmptyState({
       </p>
       {action}
     </motion.div>
+  );
+}
+
+/** A list that didn't load: says so and offers another go, instead of looking empty. */
+export function LoadFailed({ text, error, onRetry, className = "" }: { text: string; error?: Error | null; onRetry: () => void; className?: string }) {
+  return (
+    <div role="alert" className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm ${className}`} style={{ background: "color-mix(in oklch, var(--color-danger) 10%, var(--color-surface))" }}>
+      <span className="min-w-0">
+        <span style={{ color: "var(--color-danger)" }}>{text}</span>
+        {error?.message && error.message !== text && (
+          <span className="mt-0.5 block text-xs" dir="auto" style={{ color: "var(--color-ink-muted)" }}>
+            {error.message}
+          </span>
+        )}
+      </span>
+      <Button variant="soft" className="px-3 py-1.5 text-xs" onClick={onRetry}>
+        {t("جرّب كمان مرة")}
+      </Button>
+    </div>
   );
 }
 

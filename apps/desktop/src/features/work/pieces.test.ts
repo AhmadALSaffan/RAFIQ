@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrackerIssue } from "../../lib/types";
-import { isOverdue, issueId } from "./pieces";
+import { isOverdue } from "./arrange";
+import { issueId } from "./pieces";
 
 function issue(overrides: Partial<TrackerIssue> = {}): TrackerIssue {
   return {

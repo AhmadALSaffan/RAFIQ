@@ -65,20 +65,16 @@ export function AgentKnowledge({ agent, agents }: { agent: LlmModel; agents: Llm
 
   const count = base?.sources.length ?? 0;
   return (
-    <div className="mt-2">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-md py-0.5 text-xs font-medium transition-colors hover:text-[var(--color-ink)]"
-        style={{ color: "var(--color-ink-muted)" }}
-      >
-        <FolderIcon className="h-3.5 w-3.5" />
-        {t("المعرفة")}
-        <span className="num">{count > 0 ? t("· {0} مجلد", { 0: count }) : ""}</span>
-        {busy && <SpinnerIcon className="h-3 w-3 animate-spin" />}
-        <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
+    <div>
+      <div className="agent-row">
+        <span className="agent-label">{t("المعرفة")}</span>
+        <span className="agent-hint">{t("مجلدات بيقرأها قبل ما يجاوبك")}</span>
+        <button type="button" className="tap tap-m tap-text" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {busy && <SpinnerIcon className="h-3.5 w-3.5" />}
+          <span className="num">{count > 0 ? t("{0} مجلد", { 0: count }) : t("ضيف مجلد")}</span>
+          <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
@@ -88,7 +84,7 @@ export function AgentKnowledge({ agent, agents }: { agent: LlmModel; agents: Llm
             transition={{ duration: 0.24, ease: easeOutExpo }}
             className="overflow-hidden"
           >
-            <div className="mt-2 flex flex-col gap-2 rounded-xl p-3" style={{ background: "var(--color-surface-2)" }}>
+            <div className="mb-3 flex flex-col gap-2 rounded-[10px] p-3" style={{ background: "var(--color-surface)" }}>
               <p className="text-xs leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
                 {t("ضيف مجلدات من جهازك، وهالوكيل بيجاوب منها مع مصدر كل معلومة. ولا وكيل تاني بيقدر يقرأها إلا إذا ضفتها إله.")}{" "}
                 {base && t("الصيغ: {0}.", { 0: base.formats.join(" ") })}
@@ -157,7 +153,7 @@ function SourceRow({ source, onRefresh, onRemove }: { source: KnowledgeSource; o
   const busy = BUSY.has(source.status);
   const n = (v: number) => v.toLocaleString(intlLocale());
   return (
-    <li className="flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--color-surface)" }}>
+    <li className="flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--color-surface-2)" }}>
       <FolderIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{source.name}</p>

@@ -21,12 +21,13 @@ import { applyEvent, textOf, type Draft } from "../features/chat/draft";
 import { MODEL_KEY, savedModel } from "../features/chat/constants";
 import { Markdown } from "../components/Markdown";
 import { Logo } from "../components/Logo";
-import { CopyIcon, ExternalIcon, PlusIcon, StopIcon, XIcon } from "../components/Icons";
+import { CopyIcon, ExternalIcon, PlusIcon, XIcon } from "../components/Icons";
 import { useTheme } from "../lib/theme";
 import { useCurrentWorkspaceId } from "../lib/workspace";
-import { messageDir } from "../lib/bidi";
 import { easeOutExpo } from "../lib/motion";
 import { t } from "../i18n";
+import { AskBox } from "../components/AskBox";
+import { ModelMenu } from "../components/ModelMenu";
 
 type Turn = { question: string; answer: Draft; error?: string; done: boolean };
 
@@ -327,21 +328,6 @@ export function QuickAsk() {
         <span data-tauri-drag-region className="flex-1 text-xs font-medium" style={muted}>
           {t("سؤال سريع")}
         </span>
-        {usable.length > 1 && (
-          <select
-            value={modelId}
-            onChange={(e) => pickModel(e.target.value)}
-            aria-label={t("النموذج")}
-            className="max-w-44 truncate rounded-md border bg-transparent px-1.5 py-0.5 text-[11px]"
-            style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-          >
-            {usable.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        )}
         <kbd className="rounded border px-1.5 text-[10px]" style={{ borderColor: "var(--color-border)", ...muted }} dir="ltr">
           Esc
         </kbd>
@@ -465,7 +451,7 @@ export function QuickAsk() {
               key={action.id}
               onClick={() => act(action)}
               title={action.prompt}
-              className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--color-surface-2)]"
+              className="rounded-[8px] border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--color-surface-2)]"
               style={{ borderColor: "var(--color-border)", color: "var(--color-ink)" }}
               dir="auto"
             >
@@ -475,7 +461,7 @@ export function QuickAsk() {
           {!image && (
           <button
             onClick={() => void openSettings()}
-            className="rounded-full border border-dashed px-2.5 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
+            className="rounded-[8px] border border-dashed px-2.5 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
             style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
           >
             {t("+ أمر خاص فيك")}
@@ -484,49 +470,42 @@ export function QuickAsk() {
         </div>
       )}
 
-      <div className="m-2 mt-0 shrink-0 rounded-xl px-3 pb-2.5 pt-2" style={{ background: "var(--color-surface-2)" }}>
-        {turns.length > 0 && (
-          <div className="mb-2 flex items-center gap-1">
-            <QuickButton onClick={() => void openInRafiq()} disabled={!chatId}>
-              <ExternalIcon className="h-3.5 w-3.5" />
-              {t("افتح برفيق")}
-            </QuickButton>
-            <QuickButton onClick={() => void copyLast()} disabled={streaming}>
-              <CopyIcon className="h-3.5 w-3.5" />
-              {copied ? t("انتسخ") : t("انسخ الرد")}
-            </QuickButton>
-            <QuickButton onClick={reset} disabled={streaming}>
-              <PlusIcon className="h-3.5 w-3.5" />
-              {t("سؤال جديد")}
-            </QuickButton>
-            {streaming && chatId && (
-              <QuickButton onClick={() => void stopChat(chatId)}>
-                <StopIcon className="h-3.5 w-3.5" />
-                {t("وقّف")}
+      <AskBox
+        ref={box}
+        className="m-2 mt-0 shrink-0"
+        autoFocus
+        value={text}
+        onChange={setText}
+        rows={turns.length ? 1 : 2}
+        maxRows={5}
+        label={t("اسأل رفيق أي شي…")}
+        placeholder={turns.length ? t("كمّل السؤال…") : image ? t("اسأل عن الصورة…") : selection ? t("اسأل عن النص المحدد…") : t("اسأل رفيق أي شي…")}
+        disabled={!modelId}
+        onSend={ask}
+        sendLabel={t("إرسال")}
+        running={streaming}
+        onStop={chatId ? () => void stopChat(chatId) : undefined}
+        stopLabel={t("وقّف")}
+        above={
+          turns.length > 0 && (
+            <div className="flex items-center gap-1 px-1.5 pt-1.5">
+              <QuickButton onClick={() => void openInRafiq()} disabled={!chatId}>
+                <ExternalIcon className="h-3.5 w-3.5" />
+                {t("افتح برفيق")}
               </QuickButton>
-            )}
-          </div>
-        )}
-        <textarea
-          ref={box}
-          autoFocus
-          value={text}
-          rows={turns.length ? 1 : 2}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              ask();
-            }
-          }}
-          placeholder={turns.length ? t("كمّل السؤال…") : image ? t("اسأل عن الصورة…") : selection ? t("اسأل عن النص المحدد…") : t("اسأل رفيق أي شي…")}
-          aria-label={t("اسأل رفيق أي شي…")}
-          disabled={!modelId}
-          className="max-h-32 w-full resize-none bg-transparent px-1 text-[0.9375rem] outline-none"
-          style={{ color: "var(--color-ink)" }}
-          dir={messageDir(text)}
-        />
-      </div>
+              <QuickButton onClick={() => void copyLast()} disabled={streaming}>
+                <CopyIcon className="h-3.5 w-3.5" />
+                {copied ? t("انتسخ") : t("انسخ الرد")}
+              </QuickButton>
+              <QuickButton onClick={reset} disabled={streaming}>
+                <PlusIcon className="h-3.5 w-3.5" />
+                {t("سؤال جديد")}
+              </QuickButton>
+            </div>
+          )
+        }
+        tools={usable.length > 1 && <ModelMenu models={usable} value={modelId} onChange={pickModel} disabled={streaming} />}
+      />
     </div>
   );
 }
@@ -536,8 +515,7 @@ function QuickButton({ children, onClick, disabled }: { children: React.ReactNod
     <button
       onClick={onClick}
       disabled={disabled}
-      className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-40"
-      style={{ color: "var(--color-ink-muted)" }}
+      className="tap tap-s tap-text !gap-1.5 !text-xs"
     >
       {children}
     </button>

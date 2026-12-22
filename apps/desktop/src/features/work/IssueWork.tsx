@@ -67,7 +67,7 @@ export function IssueWork({
                 <button onClick={() => void openExternal(d.url)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-xs hover:bg-[var(--color-surface-2)]" style={{ background: "var(--color-bg)" }}>
                   {d.kind === "pull_request" ? <PullRequestIcon className="h-3.5 w-3.5 shrink-0" /> : <GitIcon className="h-3.5 w-3.5 shrink-0" />}
                   <span className="min-w-0 flex-1 truncate" dir="auto">{d.title}</span>
-                  {d.state && <span className="shrink-0 rounded-full px-1.5 text-[10px]" style={{ background: "var(--color-surface-2)" }}>{d.state}</span>}
+                  {d.state && <span className="shrink-0 rounded-[8px] px-1.5 text-[10px]" style={{ background: "var(--color-surface-2)" }}>{d.state}</span>}
                 </button>
               </li>
             ))}

@@ -294,4 +294,4 @@ class ExcelWriteTool(Tool):
             target.write_bytes(data)
         except PermissionError:
             return ToolResult(ok=False, output=f"{target.name} is open in another program (Excel?) — close it and try again")
-        return ToolResult(ok=True, output=f"wrote {target.name} ({len(data)} bytes, {len(sheets)} sheet(s))")
+        return ToolResult(ok=True, output=f"wrote {target.name} ({len(data)} bytes, {len(sheets)} sheet(s))", file=target)

@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import type { AppSettings } from "../../lib/types";
 import { speak, stopSpeaking, windowsVoices, type SpeakProvider } from "../../lib/speech";
-import { Card, Hint, Section, SelectRow } from "./controls";
-import { Button } from "../../components/ui";
+import { Row, Section, SelectRow } from "./controls";
+import { PickMenu } from "../../components/PickMenu";
 import { t } from "../../i18n";
 
 type Persist = (next: AppSettings) => void;
@@ -66,55 +66,46 @@ export function VoiceSettings({ settings, persist }: { settings: AppSettings; pe
         ]}
         onChange={(v) => persist({ ...settings, listen_provider: v as NonNullable<AppSettings["listen_provider"]> })}
       />
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{t("الصوت العربي")}</p>
-            <Hint>
-              {provider === "system"
-                ? arabic.length
-                  ? t("الردود الإنجليزية والروسية بتنقرأ بصوت ويندوز اللي بلغتها.")
-                  : t("ما في صوت عربي على ويندوز، فالعربي بينقرأ بالصوت المحلي (إعدادات الفيديو) أو بصوت OpenAI إذا عندك نموذج منه. أو نزّل صوت من إعدادات ويندوز ← الوقت واللغة ← الكلام.")
-                : t("اسم الصوت عند المزوّد (فاضي = الافتراضي).")}
-            </Hint>
-          </div>
-          <div className="flex items-center gap-2">
-            {provider === "system" ? (
-              <select
-                value={settings.speak_voice ?? ""}
-                onChange={(e) => persist({ ...settings, speak_voice: e.currentTarget.value || null })}
-                aria-label={t("الصوت العربي")}
-                className="input max-w-56 py-1.5 text-sm"
-                disabled={!arabic.length}
-              >
-                <option value="">{t("تلقائي")}</option>
-                {arabic.map((v) => (
-                  <option key={v.name} value={v.name}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                defaultValue={settings.speak_voice ?? ""}
-                onBlur={(e) => persist({ ...settings, speak_voice: e.currentTarget.value.trim() || null })}
-                aria-label={t("الصوت العربي")}
-                placeholder={provider === "openai" ? "alloy" : provider === "azure" ? "ar-SA-HamedNeural" : ""}
-                className="input max-w-56 py-1.5 text-sm"
-                dir="ltr"
-              />
-            )}
-            <Button variant="ghost" onClick={() => void tryIt()}>
-              {trying ? t("وقّف") : t("جرّب الصوت")}
-            </Button>
-          </div>
-        </div>
-        {error && (
-          <p className="mt-2 text-xs" style={{ color: "var(--color-danger)" }} role="alert">
-            {error}
-          </p>
+      <Row
+        label={t("الصوت العربي")}
+        hint={
+          provider === "system"
+            ? arabic.length
+              ? t("الردود الإنجليزية والروسية بتنقرأ بصوت ويندوز اللي بلغتها.")
+              : t("ما في صوت عربي على ويندوز، فالعربي بينقرأ بالصوت المحلي (إعدادات الفيديو) أو بصوت OpenAI إذا عندك نموذج منه. أو نزّل صوت من إعدادات ويندوز ← الوقت واللغة ← الكلام.")
+            : t("اسم الصوت عند المزوّد (فاضي = الافتراضي).")
+        }
+        below={
+          error && (
+            <p className="set-bad" role="alert">
+              {error}
+            </p>
+          )
+        }
+      >
+        <button type="button" className="tap tap-text" onClick={() => void tryIt()}>
+          {trying ? t("وقّف") : t("جرّب الصوت")}
+        </button>
+        {provider === "system" ? (
+          <PickMenu
+            label={t("الصوت العربي")}
+            value={settings.speak_voice ?? ""}
+            disabled={!arabic.length}
+            options={[{ value: "", label: t("تلقائي") }, ...arabic.map((v) => ({ value: v.name, label: v.name }))]}
+            onChange={(name) => persist({ ...settings, speak_voice: name || null })}
+          />
+        ) : (
+          <input
+            key={provider}
+            defaultValue={settings.speak_voice ?? ""}
+            onBlur={(e) => persist({ ...settings, speak_voice: e.currentTarget.value.trim() || null })}
+            aria-label={t("الصوت العربي")}
+            placeholder={provider === "openai" ? "alloy" : provider === "azure" ? "ar-SA-HamedNeural" : ""}
+            className="input w-44"
+            dir="ltr"
+          />
         )}
-      </Card>
+      </Row>
     </Section>
   );
 }

@@ -9,12 +9,14 @@ import { useEffect, useMemo, useState } from "react";
 import { deleteIdentity, identityOptions, listIdentities, saveIdentity } from "../../lib/api";
 import type { DesignIdentity, IdentityData, IdentityOptions, IdentityProposal, IdentityRole, LlmModel } from "../../lib/types";
 import { Button } from "../../components/ui";
-import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from "../../components/Icons";
+import { SureButton } from "../../components/SureButton";
+import { PencilIcon, PlusIcon, SparkIcon } from "../../components/Icons";
 import { FontPicker } from "./FontPicker";
 import { IdentityFromReferences } from "./IdentityFromReferences";
 import { direction, locale, t } from "../../i18n";
 import { notify } from "../../lib/toast";
 import { ExpandableCard } from "../../components/arc/expandable-card/expandable-card";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 const ROLE_LABELS: Record<IdentityRole, string> = {
   background: t("الخلفية"),
@@ -147,12 +149,8 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
           key={v}
           type="button"
           onClick={() => onChange(v)}
-          className="rounded-full border px-3 py-1 text-xs transition-colors"
-          style={{
-            borderColor: value === v ? "var(--color-inverse)" : "var(--color-border)",
-            background: value === v ? "var(--color-inverse)" : "transparent",
-            color: value === v ? "var(--color-on-inverse)" : "var(--color-ink-muted)",
-          }}
+          aria-pressed={value === v}
+          className="answer"
         >
           {label}
         </button>
@@ -270,10 +268,10 @@ export function IdentityBuilder({
                 key={s.key}
                 type="button"
                 onClick={() => applyStyle(s.key)}
-                className="flex items-center gap-1.5 rounded-full border py-1 pe-3 ps-1 text-xs transition-colors"
-                style={{ borderColor: d.style === s.key ? "var(--color-inverse)" : "var(--color-border)", background: d.style === s.key ? "var(--color-surface-2)" : "transparent" }}
+                aria-pressed={d.style === s.key}
+                className="answer flex items-center gap-2 !ps-1.5"
               >
-                <span className="flex overflow-hidden rounded-full">
+                <span className="flex overflow-hidden rounded-[6px]">
                   {[s.preset.colors.background, s.preset.colors.primary, s.preset.colors.accent].map((c) => (
                     <i key={c} className="block h-4 w-2.5" style={{ background: c }} />
                   ))}
@@ -354,7 +352,7 @@ export function IdentityBuilder({
           <Segmented value={d.motion} options={[["calm", t("هادية")], ["medium", t("متوسطة")], ["cinematic", t("سينمائية")]]} onChange={(v) => set("motion", v)} />
         </Row>
         <Row label={t("صوت الهوية وملاحظاتك (اختياري)")}>
-          <textarea
+          <AutoTextarea
             value={d.voice}
             onChange={(e) => set("voice", e.currentTarget.value)}
             rows={3}
@@ -382,8 +380,8 @@ export function IdentityBuilder({
           <button
             type="button"
             onClick={() => setPreviewDark((v) => !v)}
-            className="absolute end-3 top-3 z-10 rounded-full border px-3 py-1 text-xs"
-            style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
+            className="tap tap-m tap-text absolute end-3 top-3 z-10"
+            style={{ background: "var(--color-surface)" }}
           >
             {previewDark ? t("شوف الفاتح") : t("شوف الداكن")}
           </button>
@@ -404,14 +402,14 @@ function IdentityCard({ identity, selected, onPick, onEdit, onDelete }: { identi
       onClick={onPick}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onPick()}
       className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border transition-shadow"
-      style={{ borderColor: selected ? "var(--color-inverse)" : "var(--color-border)", boxShadow: selected ? "0 0 0 1px var(--color-inverse)" : undefined }}
+      style={{ borderColor: selected ? "var(--color-accent)" : "var(--color-border)", boxShadow: selected ? "0 0 0 1px var(--color-accent)" : undefined }}
     >
       <div className="flex h-20 items-end gap-1.5 p-3" style={{ background: c.background }}>
         <span className="rounded-md px-2 py-1 text-xs font-bold" style={{ background: c.primary, color: c.onPrimary }}>
           Aa
         </span>
         {[c.ink, c.accent, c.surface].map((color, i) => (
-          <i key={i} className="block h-5 w-5 rounded-full" style={{ background: color, boxShadow: "0 0 0 1px rgba(127,127,127,.25)" }} />
+          <i key={i} className="block h-5 w-5 rounded-[8px]" style={{ background: color, boxShadow: "0 0 0 1px rgba(127,127,127,.25)" }} />
         ))}
       </div>
       <div className="flex items-center gap-2 px-3 py-2.5">
@@ -423,12 +421,10 @@ function IdentityCard({ identity, selected, onPick, onEdit, onDelete }: { identi
             {identity.data.fonts.display} · {identity.data.fonts.body}
           </p>
         </div>
-        <button type="button" onClick={(e) => (e.stopPropagation(), onEdit())} aria-label={t("عدّل")} title={t("عدّل")} className="rounded-full p-1.5 opacity-60 hover:bg-[var(--color-surface-2)] hover:opacity-100">
-          <PencilIcon className="h-3.5 w-3.5" />
+        <button type="button" onClick={(e) => (e.stopPropagation(), onEdit())} aria-label={t("عدّل")} title={t("عدّل")} className="tap tap-m">
+          <PencilIcon className="h-4 w-4" />
         </button>
-        <button type="button" onClick={(e) => (e.stopPropagation(), onDelete())} aria-label={t("احذف")} title={t("احذف")} className="rounded-full p-1.5 opacity-60 hover:bg-[var(--color-surface-2)] hover:opacity-100">
-          <TrashIcon className="h-3.5 w-3.5" />
-        </button>
+        <SureButton label={t("احذف")} onSure={onDelete} />
       </div>
     </div>
   );

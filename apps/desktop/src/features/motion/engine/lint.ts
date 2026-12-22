@@ -25,8 +25,8 @@ export interface Issue {
   fix: string;
 }
 
-const BLOCKING = new Set(["M002", "M003", "M004"]);
-const ERRORS = new Set(["M002", "M003", "M004", "M007", "M008"]);
+const BLOCKING = new Set(["M002", "M003", "M004", "M020", "M021"]);
+const ERRORS = new Set(["M002", "M003", "M004", "M007", "M008", "M020", "M021"]);
 const MAJOR = new Set(["fadeIn", "fadeUp", "fadeDown", "slideIn", "scaleIn", "pop", "typewriter", "wordPop", "lineReveal", "maskReveal", "wipe", "countUp", "drawOn", "zoomPunch", "blurIn", "bounceIn", "rotateIn"]);
 
 export function fixFor(code: string): string {
@@ -61,6 +61,10 @@ export function fixFor(code: string): string {
       return t("ضيف duck على مسار الموسيقى تحت التعليق");
     case "L001":
       return t("Lottie ما بيحمل هالشي — شيله، أو صدّر MP4");
+    case "M020":
+      return t("ابنِ اللقطات الناقصة، أو قصّر مدة الفيديو لآخر طبقة");
+    case "M021":
+      return t("استعمل الأصل بلقطة، أو احذفه إذا ما إلو لزوم");
     default:
       return "";
   }
@@ -120,6 +124,20 @@ export function structuralIssues(scene: Scene, kitTypes: Record<string, number>,
     if (ids.size > 3) out.push(issue("M006", null, t("{n} حركات رئيسية بنفس اللحظة", { n: ids.size }), at));
   }
   if (target === "lottie" && scene.audio?.length) out.push(issue("L001", null, t("الصوت ما بينصدّر مع Lottie (بيضل بالـ MP4 بس)")));
+  // Black stretches (no layer at all for a second or more) and media that no layer uses:
+  // the same rules as the agent's M020 / M021.
+  const duration = scene.composition.duration;
+  let covered = 0;
+  const spans = scene.layers.filter((l) => l.end > l.start).map((l) => [l.start, l.end] as const).sort((a, b) => a[0] - b[0]);
+  for (const [a, b] of spans) {
+    if (a - covered >= 1) out.push(issue("M020", null, t("من {a} لـ {b} ث ما في ولا طبقة — الفيديو أسود هون", { a: r2(covered), b: r2(a) }), covered));
+    covered = Math.max(covered, b);
+  }
+  if (duration - covered >= 1) out.push(issue("M020", null, t("آخر {n} ث من الفيديو سودا: ما في طبقات بعد {at} ث", { n: r2(duration - covered), at: r2(covered) }), covered));
+  const used = JSON.stringify([scene.layers, scene.audio ?? []]);
+  for (const key of Object.keys(scene.assets ?? {})) {
+    if (!used.includes(`"${key}"`)) out.push(issue("M021", null, t("الأصل «{k}» مش مستعمل بولا لقطة", { k: key })));
+  }
   return out;
 }
 

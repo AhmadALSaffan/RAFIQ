@@ -58,6 +58,15 @@ NOT_TRANSLATED: dict[str, set[str] | str] = {
     "tools/design.py": {"DesignReviewTool", "DesignSlopCheckTool"},
     "core/design_slop.py": "*",  # the tells it matches (Arabic stock copy) and its notes, for the model
     "tools/studio.py": "*",  # tool descriptions and the brief options, for the model
+    # captions drawn into the video itself, in the film's language (the model can pass its own)
+    "motion/film.py": "*",
+    # Arabic search words matched to the asset library's English tags, not text
+    "motion/library.py": {"SYNONYMS", "_words"},
+    "motion/places.py": {"lamp", "tall"},  # words matched in the scene's description
+    "motion/packs.py": {"shot_pack"},  # a default caption drawn into the video
+    # what the model reads, and the Arabic planet names it may search with
+    "tools/motion_film.py": {"description"},
+    "tools/motion_library.py": {"parameters", "_add"},
     # style labels are translated where they're served; the note is for the model
     "core/identity.py": {"STYLES", "identity_note"},
     "core/art_direction.py": {"DIRECTIONS", "_LAYOUTS", "_SITE_KINDS", "direction_note", "variants_note"},
@@ -93,11 +102,14 @@ NOT_TRANSLATED: dict[str, set[str] | str] = {
     # Motion: the tools, their prompts and notes, and the structural check are read by the
     # model (the app shows the engine's own, translated checks). The rest are character
     # classes, and the word the local voice is tried with.
-    "core/motion.py": {"VISION_PROMPT", "describe_frames", "MOTION_SYSTEM_PROMPT", "FREE_SYSTEM_PROMPT", "ENGINE_ONLY", "ENGINE_ONLY_REDO", "kit_summary", "project_note", "skill_note"},
+    "core/motion.py": {"VISION_PROMPT", "describe_frames", "MOTION_SYSTEM_PROMPT", "FREE_SYSTEM_PROMPT", "ENGINE_ONLY", "ENGINE_ONLY_REDO", "REALISM", "kit_summary", "project_note", "skill_note"},
     "motion/brand.py": {"design_note"},
     "motion/lint.py": "*",
     "tools/motion.py": "*",
     "tools/motion_media.py": "*",
+    # Shot templates: their words go into the video itself, in the language the model writes.
+    "motion/shots.py": "*",
+    "tools/motion_shots.py": "*",
     "api/motion.py": {"_SAFE"},
     "motion/outline.py": {"ARABIC", "ARABIC_DIGIT", "ARABIC_MARK"},
     "motion/local_models.py": {"_try_voice"},

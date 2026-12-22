@@ -1,8 +1,11 @@
+import asyncio
 import mimetypes
+import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from rafiq_agent.api.deps import require_token
 from rafiq_agent.config import AUTH_TOKEN
@@ -128,6 +131,28 @@ async def preview(dir: str = Query(...), path: str = Query(...)) -> dict[str, ob
         out["text"] = text[:PREVIEW_CHARS]
         out["truncated"] = len(text) > PREVIEW_CHARS
     return out
+
+
+class SaveCopy(BaseModel):
+    dir: str
+    path: str
+    # Where the user chose to keep it, from the app's own save dialog.
+    to: str
+
+
+@router.post("/save")
+async def save_copy(body: SaveCopy) -> dict[str, str]:
+    """A copy of a file the model made, wherever the user picked."""
+    source = _inside(body.dir, body.path)
+    target = Path(body.to).expanduser()
+    if not target.is_absolute() or target.is_dir():
+        raise HTTPException(status_code=400, detail=tr("ما قدرت أكتب الملف: {0}", body.to))
+    if target.resolve() != source:
+        try:
+            await asyncio.to_thread(shutil.copyfile, source, target)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=tr("ما قدرت أكتب الملف: {0}", exc.strerror or str(exc))) from exc
+    return {"path": str(target)}
 
 
 raw_router = APIRouter(prefix="/files", tags=["files"])

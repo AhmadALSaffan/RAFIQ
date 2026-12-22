@@ -9,6 +9,7 @@ import { Button, ErrorText, Field } from "../../components/ui";
 import { SpinnerIcon } from "../../components/Icons";
 import { BrandMark } from "../../components/BrandMark";
 import { direction, t } from "../../i18n";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 export function CreateIssue({
   accounts,
@@ -50,7 +51,7 @@ export function CreateIssue({
           setProjects(list);
           setProject((current) => current || list[0]?.key || "");
         })
-        .catch(() => setProjects([]));
+        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     }
   }, [account, parent]);
 
@@ -106,7 +107,7 @@ export function CreateIssue({
                       type="button"
                       onClick={() => { setAccountId(a.id); setProject(""); setMeta(null); }}
                       aria-pressed={a.id === accountId}
-                      className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs"
+                      className="flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs"
                       style={{ background: a.id === accountId ? "var(--color-inverse)" : "var(--color-surface-2)", color: a.id === accountId ? "var(--color-on-inverse)" : "var(--color-ink)" }}
                     >
                       <BrandMark provider={a.provider} className="h-3.5 w-3.5" />
@@ -135,7 +136,7 @@ export function CreateIssue({
               <input className="input" dir="auto" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
             </Field>
             <Field label={t("الوصف")} hint={t("Markdown")}>
-              <textarea className="input min-h-28" dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} />
+              <AutoTextarea className="input min-h-28" dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               {meta && meta.issue_types.length > 0 && (

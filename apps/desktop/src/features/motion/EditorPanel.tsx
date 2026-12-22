@@ -239,7 +239,7 @@ function IconsTab({ scene, time, onSelect, onChange }: PanelProps) {
               key={s.prefix || "all"}
               type="button"
               onClick={() => setSet(s.prefix)}
-              className="rounded-full border px-2 py-0.5 text-[10px]"
+              className="rounded-[8px] border px-2 py-0.5 text-[10px]"
               style={{ borderColor: on ? "var(--color-inverse)" : "var(--color-border)", background: on ? "var(--color-inverse)" : undefined, color: on ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
               dir="ltr"
               title={s.prefix ? `${counts[s.prefix] ?? ""}` : `${total}`}
@@ -272,7 +272,7 @@ function IconsTab({ scene, time, onSelect, onChange }: PanelProps) {
         ))}
       </div>
       {names.length >= limit && (
-        <button type="button" onClick={() => setLimit((l) => l + 120)} className="rounded-full border py-1 text-xs" style={tileStyle}>
+        <button type="button" onClick={() => setLimit((l) => l + 120)} className="rounded-[8px] border py-1 text-xs" style={tileStyle}>
           {t("أكتر")}
         </button>
       )}
@@ -333,11 +333,11 @@ function AudioTab({ scene, time, selected, onSelect, onChange }: PanelProps) {
         <div className="mt-2 flex flex-col gap-1">
           {PATTERN_LIST.map((p) => (
             <div key={p.id} className="flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs" style={tileStyle}>
-              <button type="button" className="rounded-full p-1 hover:bg-[var(--color-surface-2)]" aria-label={t("اسمع")} title={t("اسمع")} onClick={() => void playPreview({ id: "p", source: "procedural", pattern: p.id, gain: -6 }, 6)}>
+              <button type="button" className="rounded-[8px] p-1 hover:bg-[var(--color-surface-2)]" aria-label={t("اسمع")} title={t("اسمع")} onClick={() => void playPreview({ id: "p", source: "procedural", pattern: p.id, gain: -6 }, 6)}>
                 <PlayIcon className="h-3.5 w-3.5" />
               </button>
               <span className="flex-1">{p.label}</span>
-              <button type="button" className="rounded-full border px-2 py-0.5 text-[11px]" style={tileStyle} onClick={() => addTrack({ id: uniqueId(scene, "music"), source: "procedural", pattern: p.id, gain: -10, fadeIn: 0.5, fadeOut: 1.2 }, p.label)}>
+              <button type="button" className="rounded-[8px] border px-2 py-0.5 text-[11px]" style={tileStyle} onClick={() => addTrack({ id: uniqueId(scene, "music"), source: "procedural", pattern: p.id, gain: -10, fadeIn: 0.5, fadeOut: 1.2 }, p.label)}>
                 {t("ضيف")}
               </button>
             </div>
@@ -349,7 +349,7 @@ function AudioTab({ scene, time, selected, onSelect, onChange }: PanelProps) {
         <div className="mt-2 grid grid-cols-3 gap-1.5">
           {SFX_LIST.map((kind) => (
             <div key={kind} className="flex items-center rounded-xl border text-[11px]" style={tileStyle}>
-              <button type="button" className="rounded-full p-1.5" aria-label={t("اسمع")} title={t("اسمع")} onClick={() => void playPreview({ id: "s", source: "sfx", kind }, 1.5)}>
+              <button type="button" className="rounded-[8px] p-1.5" aria-label={t("اسمع")} title={t("اسمع")} onClick={() => void playPreview({ id: "s", source: "sfx", kind }, 1.5)}>
                 <PlayIcon className="h-3 w-3" />
               </button>
               <button type="button" className="flex-1 py-1.5 text-start" dir="ltr" onClick={() => addTrack({ id: uniqueId(scene, kind), source: "sfx", kind, at: Math.round(time * 100) / 100, gain: -6 }, kind)}>
@@ -371,7 +371,7 @@ function AudioTab({ scene, time, selected, onSelect, onChange }: PanelProps) {
             const on = `audio:${tr.id}` === selected;
             return (
               <button key={tr.id} type="button" onClick={() => onSelect(`audio:${tr.id}`)} className="flex items-center gap-2 rounded-lg px-2 py-1 text-start text-xs" style={{ background: on ? "var(--color-surface-2)" : undefined, boxShadow: on ? `inset 0 0 0 1px ${AUDIO_TINT}` : undefined }}>
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: AUDIO_TINT }} />
+                <span className="h-2 w-2 shrink-0 rounded-[8px]" style={{ background: AUDIO_TINT }} />
                 <span className="min-w-0 flex-1 truncate" dir="ltr">
                   {tr.id}
                 </span>
@@ -389,7 +389,7 @@ function AudioTab({ scene, time, selected, onSelect, onChange }: PanelProps) {
             <span className="font-mono text-xs" dir="ltr">
               {current.id}
             </span>
-            <button type="button" className="rounded-full p-1" style={{ color: "var(--color-danger)" }} aria-label={t("احذف")} title={t("احذف")} onClick={() => (onChange([{ op: "remove", path: `/audio/${index}` }], t("حذفت {id}", { id: current.id })), onSelect(null))}>
+            <button type="button" className="rounded-[8px] p-1" style={{ color: "var(--color-danger)" }} aria-label={t("احذف")} title={t("احذف")} onClick={() => (onChange([{ op: "remove", path: `/audio/${index}` }], t("حذفت {id}", { id: current.id })), onSelect(null))}>
               <TrashIcon className="h-3.5 w-3.5" />
             </button>
           </div>

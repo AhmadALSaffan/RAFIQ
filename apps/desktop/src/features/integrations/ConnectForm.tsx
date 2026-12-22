@@ -4,12 +4,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { snappy } from "../../lib/motion";
 import { connectIntegration, pollDeviceSignIn, startDeviceSignIn } from "../../lib/api";
 import type { DeviceSignIn, IntegrationAccount, IntegrationProvider } from "../../lib/types";
 import { Button, ErrorText, Field } from "../../components/ui";
 import { CopyIcon, ExternalIcon, KeyIcon, ShieldIcon, SpinnerIcon } from "../../components/Icons";
-import { BrandMark } from "../../components/BrandMark";
+import { Segments } from "../../components/Segments";
 import { openExternal } from "../../lib/links";
 import { t } from "../../i18n";
 
@@ -53,31 +52,23 @@ export function ConnectForm({
   }
 
   return (
-    <div className="mt-4 flex flex-col gap-4 rounded-2xl p-5" style={{ background: "var(--color-surface)" }}>
-      <div className="flex flex-wrap items-center gap-2">
-        <BrandMark provider={provider.id} className="h-5 w-5" />
-        <span className="text-sm font-medium">{t("ربط")} {provider.name}</span>
-        {DEVICE.has(provider.id) && (
-          <div className="ms-auto flex rounded-full p-0.5 text-xs" style={{ background: "var(--color-surface-2)" }} role="tablist">
-            {(["key", "device"] as const).map((m) => (
-              <button
-                key={m}
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => setMode(m)}
-                className="relative rounded-full px-3 py-1 transition-colors"
-                style={{ color: mode === m ? "var(--color-ink)" : "var(--color-ink-muted)" }}
-              >
-                {mode === m && <motion.span layoutId="connect-mode" className="absolute inset-0 rounded-full" style={{ background: "var(--color-surface)" }} transition={snappy} />}
-                <span className="relative">{m === "key" ? t("بمفتاح") : t("بكود تسجيل دخول")}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+    <div className="flex flex-col gap-4">
+      {DEVICE.has(provider.id) && (
+        <div className="w-64">
+          <Segments
+            label={t("طريقة الربط")}
+            value={mode}
+            options={[
+              { id: "key", label: t("بمفتاح") },
+              { id: "device", label: t("بكود تسجيل دخول") },
+            ]}
+            onChange={setMode}
+          />
+        </div>
+      )}
 
       {provider.scopes && (
-        <p className="flex items-start gap-2 rounded-xl px-3 py-2 text-xs leading-relaxed" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
+        <p className="flex items-start gap-2 rounded-[10px] px-3 py-2 text-xs leading-relaxed" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
           <ShieldIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             <span className="font-medium" style={{ color: "var(--color-ink)" }}>{t("الصلاحيات اللازمة:")}</span> <span dir="auto">{provider.scopes}</span>
@@ -201,7 +192,7 @@ function DeviceForm({
         <p className="text-sm">{t("اكتب هالكود بصفحة {0} اللي انفتحت:", { 0: provider.name })}</p>
         <button
           onClick={() => void navigator.clipboard.writeText(flow.user_code)}
-          className="flex items-center gap-2 rounded-2xl px-5 py-3 font-mono text-2xl font-bold tracking-[0.2em]"
+          className="flex items-center gap-2 rounded-[12px] px-5 py-3 font-mono text-2xl font-bold tracking-[0.2em]"
           style={{ background: "var(--color-surface-2)" }}
           dir="ltr"
           title={t("انسخ الكود")}

@@ -2,8 +2,8 @@ import { locale } from "../../i18n";
 /** Conversations, their settings, and the streaming send. */
 
 import { getApiConfig } from "../config";
-import { errorText, request } from "./client";
-import type { Bookmark, ChatDetail, ChatMessage, ChatSearchResult, ChatSummary, ReplySettings, Resolution, SummarizeResult, TaskStatus, ToolCall, ChatPart } from "../types";
+import { errorText, reach, request } from "./client";
+import type { Bookmark, ChatDetail, ChatMessage, ChatSearchResult, ChatSummary, MadeFile, ReplySettings, Resolution, SummarizeResult, TaskStatus, ToolCall, ChatPart } from "../types";
 
 /** Chats whose messages or titles hold every word of `q`; Arabic is folded on the agent. */
 export async function searchChats(q: string, workspaceId?: string | null, signal?: AbortSignal): Promise<ChatSearchResult[]> {
@@ -21,6 +21,11 @@ export async function listChats(workspaceId?: string | null, includeArchived = f
   return request<ChatSummary[]>(`/chats${query}`);
 }
 
+/** The chats writing a reply right now. */
+export async function activeChats(): Promise<string[]> {
+  return (await request<{ ids: string[] }>("/chats/active")).ids;
+}
+
 export async function createChat(modelId?: string, workingDir?: string | null, workspaceId?: string | null): Promise<ChatDetail> {
   return request<ChatDetail>("/chats", {
     method: "POST",
@@ -31,7 +36,7 @@ export async function createChat(modelId?: string, workingDir?: string | null, w
 /** The whole chat as one file to share: self-contained HTML (both themes) or Markdown. */
 export async function exportChat(id: string, format: "html" | "md"): Promise<string> {
   const { baseUrl, token } = await getApiConfig();
-  const res = await fetch(`${baseUrl}/chats/${id}/export?format=${format}`, {
+  const res = await reach(`${baseUrl}/chats/${id}/export?format=${format}`, {
     headers: { Authorization: `Bearer ${token}`, "Accept-Language": locale() },
   });
   if (!res.ok) throw new Error(await res.text());
@@ -52,8 +57,10 @@ export async function setChatFolder(id: string, workingDir: string | null): Prom
   return request<ChatSummary>(`/chats/${id}`, { method: "PATCH", body: JSON.stringify({ working_dir: workingDir ?? "" }) });
 }
 
-export async function resolveChatPermission(chatId: string, requestId: string, resolution: "approved" | "denied" | "always"): Promise<void> {
-  await request<void>(`/chats/${chatId}/permissions/${requestId}?resolution=${resolution}`, { method: "POST" });
+/** False when nothing was waiting for that answer any more. */
+export async function resolveChatPermission(chatId: string, requestId: string, resolution: "approved" | "denied" | "always"): Promise<boolean> {
+  const out = await request<{ resolved?: boolean }>(`/chats/${chatId}/permissions/${requestId}?resolution=${resolution}`, { method: "POST" });
+  return out?.resolved !== false;
 }
 
 export async function getChat(id: string): Promise<ChatDetail> {
@@ -89,7 +96,6 @@ export async function deleteChatMessage(chatId: string, messageId: string): Prom
   await request<void>(`/chats/${chatId}/messages/${messageId}`, { method: "DELETE" });
 }
 
-/** Drops a message and everything after it — how editing a question starts. */
 /** Stars a message, or takes the star off. */
 export async function setBookmark(chatId: string, messageId: string, bookmarked: boolean): Promise<ChatMessage> {
   return request<ChatMessage>(`/chats/${chatId}/messages/${messageId}/bookmark`, {
@@ -104,6 +110,7 @@ export async function listBookmarks(workspaceId?: string | null): Promise<Bookma
   return request<Bookmark[]>(`/chats/bookmarks${query}`);
 }
 
+/** Drops a message and everything after it — how an edited or repeated question is sent. */
 export async function truncateChatFrom(chatId: string, messageId: string): Promise<ChatDetail> {
   return request<ChatDetail>(`/chats/${chatId}/messages/${messageId}/truncate`, { method: "POST" });
 }
@@ -117,7 +124,8 @@ export async function forkChat(chatId: string, untilMessageId?: string): Promise
 }
 
 export async function deleteChat(id: string): Promise<void> {
-  await request<void>(`/chats/${id}`, { method: "DELETE" });
+  // keepalive: it may be sent as the window closes
+  await request<void>(`/chats/${id}`, { method: "DELETE", keepalive: true });
 }
 
 export type ChatStreamEvent =
@@ -129,7 +137,9 @@ export type ChatStreamEvent =
   | { type: "notice"; part: Extract<ChatPart, { kind: "notice" }> }
   | { type: "citations"; part: Extract<ChatPart, { kind: "citations" }> }
   | { type: "tool_call"; id: string; tool: string; args: Record<string, unknown> }
-  | { type: "tool_result"; id: string; ok: boolean; output: string }
+  | { type: "tool_result"; id: string; ok: boolean; output: string; file?: MadeFile }
+  /** A step the model is still writing out: its tool, then the file it's for. */
+  | { type: "preparing"; tool: string; path?: string; loose?: boolean }
   | { type: "permission"; id: string; call: ToolCall }
   | { type: "permission_resolved"; id: string; resolution: Resolution }
   | { type: "task_created"; task: { id: string; title: string; status: TaskStatus } }
@@ -148,7 +158,9 @@ export type ChatStreamEvent =
     }
   | { type: "done"; message: ChatMessage }
   | { type: "stopped" }
-  | { type: "error"; message: string; kind?: string | null; provider?: string | null };
+  /** The provider stumbled before a word came: asked again, for the nth time. */
+  | { type: "retrying"; attempt: number }
+  | { type: "error"; message: string; kind?: string | null; provider?: string | null; /** The provider's own words. */ detail?: string | null };
 
 /**
  * Sends a message and streams the reply (Server-Sent Events over fetch). Aborting `signal`
@@ -165,7 +177,7 @@ export async function sendChatMessage(
   noRoute = false,
 ): Promise<void> {
   const { baseUrl, token } = await getApiConfig();
-  const res = await fetch(`${baseUrl}/chats/${chatId}/messages`, {
+  const res = await reach(`${baseUrl}/chats/${chatId}/messages`, {
     method: "POST",
     cache: "no-store",
     signal,
@@ -185,7 +197,7 @@ export async function attachChatStream(
   signal?: AbortSignal,
 ): Promise<boolean> {
   const { baseUrl, token } = await getApiConfig();
-  const res = await fetch(`${baseUrl}/chats/${chatId}/stream`, {
+  const res = await reach(`${baseUrl}/chats/${chatId}/stream`, {
     cache: "no-store",
     signal,
     headers: { Authorization: `Bearer ${token}`, "Accept-Language": locale() },

@@ -88,7 +88,7 @@ export function CompletionSweep({
             initial={{ scale: 0.5, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: "spring", stiffness: 420, damping: 18, delay: 0.12 }}
-            className="relative flex h-16 w-16 items-center justify-center rounded-full"
+            className="relative flex h-16 w-16 items-center justify-center rounded-[10px]"
             style={{ background: color, color: "var(--color-bg)" }}
           >
             <CheckCircleIcon className="h-8 w-8" />

@@ -11,6 +11,7 @@ import { easeOutExpo } from "../../lib/motion";
 import { messageDir } from "../../lib/bidi";
 import { BulbIcon } from "../../components/Icons";
 import { Button } from "../../components/ui";
+import { settingsCell } from "../../lib/lists";
 import { intlLocale, t } from "../../i18n";
 
 function weekdayName(index: number): string {
@@ -100,7 +101,8 @@ export function Suggestions({ onAccepted }: { onAccepted?: () => void }) {
 export function NoticeInvite({ onOn }: { onOn: () => void }) {
   const [off, setOff] = useState(false);
   const check = useCallback(() => {
-    getSettings()
+    settingsCell
+      .refresh({ maxAge: 1500 })
       .then((s) => setOff(!s.notice_patterns))
       .catch(() => setOff(false));
   }, []);

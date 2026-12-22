@@ -111,7 +111,10 @@ async def check(scene: dict[str, Any], kit: dict[str, Any], target: str = "mp4",
     if full and bridge.connected():
         try:
             result = await bridge.call("lint", {"scene": scene, "kit": kit, "target": target}, timeout=60)
-            issues = result.get("issues", issues)
+            # the engine's own list, plus the checks only the agent makes (holes, unused media,
+            # toy machines) when the engine didn't report that code
+            seen = {i.get("code") for i in result.get("issues", [])}
+            issues = result.get("issues", issues) + [i for i in issues if i["code"] in lint.AGENT_ONLY and i["code"] not in seen]
             engine = True
         except (bridge.EngineUnavailable, bridge.EngineError):
             pass
@@ -181,6 +184,26 @@ def format_issues(issues: list[dict[str, Any]], limit: int = 25) -> str:
     return "\n".join(lines)
 
 
+# Anything real must look real: the real model, the real maps, the camera-like finish.
+REALISM = (
+    "0ب. الواقعية: أي شي حقيقي بالفيديو (مسبار أو مركبة فضائية، صاروخ، تلسكوب، كوكب أو قمر، روفر، منتج، "
+    "مكان حقيقي) لازم يطلع متل فيلم وثائقي أو رندر NASA، مش لعبة: "
+    "(1) الموديل الحقيقي بـ motion_fetch_model (كتالوج NASA المجاني: «Voyager»، «Cassini»، «James Webb»…) "
+    "كطبقة {kind: model} — ممنوع تبني مركبة حقيقية من box و cylinder؛ "
+    "(2) خرائط الكواكب الحقيقية بـ motion_fetch_image مع search (مثلاً «earth 8k daymap equirectangular»)، "
+    "مع غيوم وغلاف جوي (atmosphere) للأرض؛ "
+    "(3) \"quality\": \"high\" (و \"ultra\" للقطة النهائية)، \"tone\": \"agx\"، post.grade و dof و motionBlur؛ "
+    "(4) بالفضاء: شمس وحدة قاسية (key، intensity 5–7، shadow) بلا fill ولا ambient، الجهة المظلمة سودا، "
+    "نجوم صغيرة كتير بألوان مختلفة، environment none أو night خفيف؛ "
+    "(5) مواد حقيقية: foil للرقائق الذهبية، metal بخشونة 0.3–0.5، ولا شي أبيض صافي. التفاصيل: GUIDE-3D.md «Photoreal».\n"
+    "0ج. المكتبة: قبل ما تبني أي شي حقيقي بالـ 3D، دوّر عليه بـ motion_library — فيها آلاف الأشكال الحقيقية: "
+    "شجر ونباتات وصخور وأثاث وأعمدة إنارة وأدوات (Poly Haven)، مركبات فضائية وكواكب (NASA)، سما نهار وغروب وليل بنجوم "
+    "وبدونها، أرضيات (أسفلت، عشب، رمل، طوب). action=search بالكلمات، بعدين action=add وبترجعلك قطعة جاهزة "
+    "(الحجم والوقفة على الأرض والإضاءة) بتحطها بمشهدك وين ما بدك. action=look بترجعلك أساس مشهد مضبوط للجو "
+    "(space، day، sunset، night، studio) تبني فوقه. إنت المخرج: اختار الأشكال ورتّبها على كيف قصتك — ما في فيلم "
+    "جاهز مفروض عليك. وإذا المستخدم بدّو شي سريع وجاهز، motion_film بيبني فيديو كامل من قوالب بنداء واحد.\n"
+)
+
 ENGINE_ONLY = (
     "0. الفيديو بينبني بس بمحرك رفيق: كل شي بالمشهد عبر أدوات motion_. ممنوع تكتب كود (HTML، CSS، "
     "JavaScript، three.js، SVG كصفحة، Python…) بالرد أو كملف — المستخدم ما بيشوف ولا بيشغّل كود هون، بس "
@@ -189,6 +212,7 @@ ENGINE_ONLY = (
     "المصمّم، بمادة وإضاءة وكاميرا (GUIDE-3D.md)؛ أشكال 2D = طبقة shape؛ حركة = animate و keyframes. "
     "إذا شي فعلاً مش موجود بالمحرك، اعمل أقرب شي فيه وقول للمستخدم شو الفرق بجملة. "
     "وما تغيّر composition.fps إلا إذا المستخدم طلب رقم معيّن: 120 بيقطّع على أغلب الأجهزة.\n"
+    + REALISM
 )
 
 MOTION_SYSTEM_PROMPT = (
@@ -356,6 +380,7 @@ def kit_summary(kit: dict[str, Any]) -> str:
 def project_note(project: MotionProject, kit: dict[str, Any]) -> str:
     """What the motion chat's model reads about its project on every turn."""
     return (
+        f"اليوم: {datetime.now(UTC).date().isoformat()} (احسب منه الأعمار والمدد بالتعليق).\n"
         f"المشروع: «{project.title}» — النسخة الحالية v{project.version}.\n"
         f"{kit_summary(kit)}\n\n"
         f"المشهد الآن (ملخص؛ للتفاصيل motion_get_scene):\n{rms.summarize(project.scene)}"

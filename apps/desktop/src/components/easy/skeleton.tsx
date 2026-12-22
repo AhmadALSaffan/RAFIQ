@@ -1,24 +1,14 @@
 /* EasyUI (skeleton) by Suraj Maurya, MIT — adapted for Rafiq (theme tokens, RTL sweep, language). See THIRD_PARTY_NOTICES.md. */
 import type { CSSProperties, ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { t } from "../../i18n";
 
 /** A quiet block with a slow light sweep — the shape of what's loading. Size it with className. */
 export function Skeleton({ className = "", style }: { className?: string; style?: CSSProperties }) {
-  const reduced = useReducedMotion() ?? false;
-  // The sweep reads the way the page does: right to left in Arabic.
-  const rtl = typeof document !== "undefined" && document.documentElement.dir === "rtl";
+  // The sweep reads the way the page does: right to left in Arabic (.loop-sweep).
   return (
     <div aria-hidden className={`relative overflow-hidden rounded-md ${className}`} style={{ background: "var(--color-surface-2)", ...style }}>
-      {!reduced && (
-        <motion.span
-          className="absolute inset-0"
-          style={{ background: "linear-gradient(90deg, transparent, var(--skeleton-sweep), transparent)" }}
-          initial={{ x: rtl ? "100%" : "-100%" }}
-          animate={{ x: rtl ? "-100%" : "100%" }}
-          transition={{ duration: 1.6, ease: "easeInOut", repeat: Infinity, repeatDelay: 0.2 }}
-        />
-      )}
+      <span className="loop-sweep absolute inset-0" style={{ background: "linear-gradient(90deg, transparent, var(--skeleton-sweep), transparent)" }} />
     </div>
   );
 }

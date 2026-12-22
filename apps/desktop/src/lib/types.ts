@@ -239,13 +239,20 @@ export interface ReplySettings {
 
 /** What one reply cost, as the agent counted it. */
 export interface TurnUsage {
-  prompt_tokens: number;
-  completion_tokens: number;
-  cached_tokens: number;
-  cost_usd: number;
+  /** Missing when the provider counted nothing. */
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cached_tokens?: number;
+  cost_usd?: number;
+  /** How long the reply took from the question on, and whether the user stopped it. */
+  seconds?: number;
+  stopped?: boolean;
   /** How fast the model wrote this reply, and how long it took to start. */
   tokens_per_second?: number | null;
   first_token_seconds?: number | null;
+  /** How much of the model's window the conversation filled after this reply. */
+  context_tokens?: number | null;
+  context_window?: number | null;
 }
 
 /** A chat that matched a search inside chats (agent core/search.py). */
@@ -293,9 +300,32 @@ export interface SummarizeResult {
 /** "reviewed": the smart-approvals reviewer let it run without asking. */
 export type Resolution = "pending" | "approved" | "denied" | "reviewed";
 
+/** A file a step wrote. `loose`: the chat has no folder, so it's in Rafiq's documents. */
+export interface MadeFile {
+  dir: string;
+  path: string;
+  size: number;
+  loose?: boolean;
+}
+
+/** A document the model wrote lately, still where it left it (agent api/home.py). */
+export interface MadeDocument {
+  id: string;
+  dir: string;
+  path: string;
+  name: string;
+  size: number;
+  chat_id: string;
+  chat_title: string;
+  made_at: string;
+  /** What wrote it and the beginning of what it was given: its first page is drawn from them. */
+  tool: string;
+  args: Record<string, unknown>;
+}
+
 export type ChatPart =
   | { kind: "text"; text: string }
-  | { kind: "tool"; id: string; tool: string; args: Record<string, unknown>; ok?: boolean; output?: string }
+  | { kind: "tool"; id: string; tool: string; args: Record<string, unknown>; ok?: boolean; output?: string; file?: MadeFile; /** Only while live: the chat has no folder. */ loose?: boolean }
   | { kind: "permission"; id: string; call: ToolCall; resolution: Resolution }
   | { kind: "task"; task_id: string; title: string }
   /** A design or a motion reel the model started from this chat. */
@@ -305,7 +335,7 @@ export type ChatPart =
   /** The smart route sent this question to the cheap model. */
   | { kind: "routed"; from_id: string; from_name: string; to_id: string; to_name: string }
   /** Something the agent did to this reply worth knowing (tools left out to fit the window). */
-  | { kind: "notice"; text: string }
+  | { kind: "notice"; text: string; /** "continue": it stopped short; offer to go on. */ action?: "continue" }
   /** Passages the agent's knowledge base returned in this reply: the only IDs it may cite. */
   | { kind: "citations"; agent_id: string; items: CitationItem[]; sent_to: string | null; embedded_with: string | null };
 
@@ -370,6 +400,8 @@ export interface ChatMessage {
   attachments?: Attachment[] | null;
   /** When the user starred it; absent or null when it isn't. */
   bookmarked_at?: string | null;
+  /** What the reply cost and how fast it came (replies saved since 0.6.0). */
+  usage?: TurnUsage | null;
   created_at: string;
 }
 
@@ -1128,6 +1160,7 @@ export interface DesignSummary {
   has_preview: boolean;
   /** An app board (listed apart from sites). */
   board?: boolean;
+  workspace_id?: string | null;
   created_at: string;
   updated_at: string;
 }

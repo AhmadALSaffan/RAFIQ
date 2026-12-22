@@ -4,8 +4,9 @@ import { Badge } from "../components/arc/badge/badge";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { getMotionProject, patchMotionScene, renameMotionProject, type MotionProject, quietly } from "../lib/api";
-import { easeOutExpo, snappy } from "../lib/motion";
+import { easeOutExpo } from "../lib/motion";
 import { setLayout, useLayout } from "../lib/layout";
+import { Segments } from "../components/Segments";
 import { Button } from "../components/ui";
 import { Resizer } from "../components/Resizer";
 import { usePageMenu } from "../components/ContextMenu";
@@ -30,14 +31,21 @@ import { ownsKey } from "../lib/keyboard";
 
 type View = "stage" | "versions";
 
-function takeKickoff(id: string): string | undefined {
+/** The words the project was started with. They stay until a reply is done, so leaving before
+ *  they went out loses nothing; the chat only sends them while it's empty. */
+const kickoffKey = (id: string) => `rafiq-motion-kickoff:${id}`;
+function readKickoff(id: string): string | undefined {
   try {
-    const key = `rafiq-motion-kickoff:${id}`;
-    const value = sessionStorage.getItem(key);
-    if (value) sessionStorage.removeItem(key);
-    return value ?? undefined;
+    return sessionStorage.getItem(kickoffKey(id)) ?? undefined;
   } catch {
     return undefined;
+  }
+}
+function dropKickoff(id: string): void {
+  try {
+    sessionStorage.removeItem(kickoffKey(id));
+  } catch {
+    // there was nowhere to keep them either
   }
 }
 
@@ -67,7 +75,7 @@ export function MotionWorkspace() {
   const [exportOpen, setExportOpen] = useState(false);
   const [fullOpen, setFullOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const [kickoff] = useState(() => takeKickoff(id));
+  const [kickoff] = useState(() => readKickoff(id));
   const [request, setRequest] = useState<{ id: number; text: string } | null>(null);
   const [moving, setMoving] = useState<{ id: string; x0: number; y0: number; dx: number; dy: number } | null>(null);
   const player = useRef<ScenePlayerHandle>(null);
@@ -291,7 +299,7 @@ export function MotionWorkspace() {
               onClick={() => setRenaming(true)}
               aria-label={t("إعادة تسمية")}
               title={t("إعادة تسمية")}
-              className="shrink-0 rounded-full p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface)] focus-visible:opacity-100 group-hover/title:opacity-100"
+              className="shrink-0 rounded-[8px] p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface)] focus-visible:opacity-100 group-hover/title:opacity-100"
               style={{ color: "var(--color-ink-muted)" }}
             >
               <PencilIcon className="h-3.5 w-3.5" />
@@ -302,13 +310,16 @@ export function MotionWorkspace() {
           <ChatIcon className="h-4 w-4" />
           {chatHidden ? t("افتح الشات") : t("اطوِ الشات")}
         </Button>
-        <div className="flex shrink-0 items-center gap-1 rounded-full p-1" style={{ background: "var(--color-surface)" }}>
-          {(["stage", "versions"] as View[]).map((key) => (
-            <button key={key} onClick={() => setView(key)} className="relative rounded-full px-3 py-1 text-xs" style={{ color: view === key ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}>
-              {view === key && <motion.span layoutId="motion-tab" className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
-              <span className="relative">{key === "stage" ? t("المحرّر") : t("النسخ")}</span>
-            </button>
-          ))}
+        <div className="stage-tabs">
+          <Segments<View>
+            label={t("عرض الفيديو")}
+            value={view}
+            options={[
+              { id: "stage", label: t("المحرّر") },
+              { id: "versions", label: t("النسخ") },
+            ]}
+            onChange={setView}
+          />
         </div>
         <LintBadge issues={lintIssues} open={lintOpen} onToggle={() => setLintOpen((o) => !o)} />
         <Button variant="ghost" onClick={review}>
@@ -352,7 +363,10 @@ export function MotionWorkspace() {
             chatId={project.chat_id}
             embedded
             autoSend={kickoff}
-            onReplyDone={load}
+            onReplyDone={() => {
+              dropKickoff(id);
+              load();
+            }}
             sendRequest={request}
             mode="motion"
             onHostCommand={(id) => {
@@ -469,7 +483,7 @@ export function MotionWorkspace() {
                 </div>
                 {/* Transport */}
                 <div className="flex items-center gap-2 border-t px-3 py-2" style={{ borderColor: "var(--color-border)" }}>
-                  <button onClick={() => setPlaying((p) => !p)} aria-label={playing ? t("إيقاف") : t("تشغيل")} title={t("تشغيل (Space)")} className="rounded-full p-2" style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}>
+                  <button onClick={() => setPlaying((p) => !p)} aria-label={playing ? t("إيقاف") : t("تشغيل")} title={t("تشغيل (Space)")} className="rounded-[8px] p-2" style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}>
                     {playing ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
                   </button>
                   <span className="num w-28 text-xs" dir="ltr">
@@ -480,13 +494,13 @@ export function MotionWorkspace() {
                   </span>
                   <div className="flex-1" />
                   {linting && <span className="text-[10px]" style={{ color: "var(--color-ink-muted)" }}>{t("عم يفحص…")}</span>}
-                  <button onClick={() => setSound((s) => !s)} aria-label={t("الصوت")} title={t("الصوت")} className="rounded-full p-1.5" style={{ color: sound ? "var(--color-ink)" : "var(--color-ink-muted)", opacity: sound ? 1 : 0.5 }}>
+                  <button onClick={() => setSound((s) => !s)} aria-label={t("الصوت")} title={t("الصوت")} className="rounded-[8px] p-1.5" style={{ color: sound ? "var(--color-ink)" : "var(--color-ink-muted)", opacity: sound ? 1 : 0.5 }}>
                     <VolumeIcon className="h-4 w-4" />
                   </button>
-                  <button onClick={() => setSafe((s) => !s)} className="rounded-full border px-2 py-1 text-[10px]" style={{ borderColor: safe ? "var(--color-inverse)" : "var(--color-border)" }}>
+                  <button onClick={() => setSafe((s) => !s)} className="rounded-[8px] border px-2 py-1 text-[10px]" style={{ borderColor: safe ? "var(--color-inverse)" : "var(--color-border)" }}>
                     {t("المنطقة الآمنة")}
                   </button>
-                  <button onClick={() => setGrid((g) => !g)} className="rounded-full border px-2 py-1 text-[10px]" style={{ borderColor: grid ? "var(--color-inverse)" : "var(--color-border)" }}>
+                  <button onClick={() => setGrid((g) => !g)} className="rounded-[8px] border px-2 py-1 text-[10px]" style={{ borderColor: grid ? "var(--color-inverse)" : "var(--color-border)" }}>
                     {t("الشبكة")}
                   </button>
                 </div>

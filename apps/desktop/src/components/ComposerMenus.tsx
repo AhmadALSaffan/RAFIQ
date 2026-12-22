@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { completeIssue, commentOnIssue, listIssues, listWorkspaceFiles, notesTree, type NoteEntry } from "../lib/api";
+import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
+import { motion } from "motion/react";
+import { completeIssue, commentOnIssue, listIssues, listWorkspaceFiles, type NoteEntry } from "../lib/api";
 import type { TrackerIssue, WorkspaceFile } from "../lib/types";
 import { easeOutExpo } from "../lib/motion";
 import { BrandMark } from "./BrandMark";
@@ -43,10 +43,14 @@ import {
   WandIcon,
 } from "./Icons";
 import { fieldDir } from "../lib/bidi";
+import { glideTo, MenuPanel } from "./MenuPanel";
 import { Button, DrawnCheck } from "./ui";
 
 import { t } from "../i18n";
 import { FileTree, treeOrder } from "./agent/FileTree";
+import { AutoTextarea } from "./AutoTextarea";
+import { notesCell } from "../lib/lists";
+import { useCell } from "../lib/cached";
 export type CommandId =
   | "task"
   | "file"
@@ -236,13 +240,16 @@ function DrawnCheckIconShim({ className }: { className?: string }) {
 export type TriggerKind = "/" | "@" | "#";
 
 /** Reads the token being typed right before the caret: "/tas", "@src/ma", "#RAF-1".
- *  Deliberately forgiving — it also fires when the trigger follows a word or punctuation
- *  ("شوف@…"), because requiring a leading space made the menu silently not open. */
+ *  Forgiving for `@` and `#` — they also fire right after a word ("شوف@…"), but not inside an
+ *  e-mail or an address. `/` is a command only where a word would start: "و/أو", "12/12" and
+ *  "a/new" are just text, and Enter must send them. */
 export function readTrigger(text: string, caret: number): { kind: TriggerKind; query: string; start: number } | null {
   const before = text.slice(0, caret);
   const match = /([/@#])([^\s/@#]*)$/.exec(before);
   if (!match) return null;
   const start = before.length - match[1].length - match[2].length;
+  const previous = before[start - 1] ?? "";
+  if (match[1] === "/" ? /[^\s\u2066-\u2069]/.test(previous) : /[A-Za-z0-9._%+\-/?=&]/.test(previous)) return null;
   return { kind: match[1] as TriggerKind, query: match[2], start };
 }
 
@@ -254,16 +261,9 @@ export function replaceTrigger(text: string, start: number, caret: number, inser
 
 function MenuShell({ children }: { children: React.ReactNode }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.12 } }}
-      transition={{ duration: 0.2, ease: easeOutExpo }}
-      className="absolute bottom-full start-0 end-0 mb-2 origin-bottom overflow-hidden rounded-2xl border shadow-lg"
-      style={{ zIndex: "var(--z-index-dropdown)" as unknown as number, borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-    >
+    <MenuPanel up style={{ insetInlineStart: 0, bottom: "calc(100% + 6px)", width: "min(400px, 100%)" }}>
       {children}
-    </motion.div>
+    </MenuPanel>
   );
 }
 
@@ -289,7 +289,8 @@ function Rows<T>({
   // Where the pointer last really was: scrolling slides rows under a still cursor and the
   // browser reports that as the mouse entering them, which must not steal the selection.
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const highlight = useId();
+
+  useLayoutEffect(() => glideTo(activeRef.current?.parentElement ?? null, activeRef.current), [active, items]);
 
   useEffect(() => {
     const row = activeRef.current;
@@ -321,7 +322,7 @@ function Rows<T>({
     );
   }
   return (
-    <motion.ul layoutScroll className="relative max-h-72 overflow-y-auto overscroll-contain p-1.5" role="listbox">
+    <ul className="glide max-h-64 overflow-y-auto overscroll-contain" role="listbox">
       {items.map((item, i) => (
         <li key={i} ref={i === active ? activeRef : undefined}>
           <button
@@ -336,24 +337,14 @@ function Rows<T>({
               onHover(i);
             }}
             onClick={() => onPick(item)}
-            className="relative w-full rounded-lg px-3 py-2 text-start"
+            data-at={i === active}
+            className="menu-row"
           >
-            {i === active && (
-              <motion.span
-                layoutId={highlight}
-                className="absolute inset-0 rounded-lg"
-                style={{
-                  background: "var(--color-surface-2)",
-                  boxShadow: "inset 0 0 0 1px var(--color-border)",
-                }}
-                transition={{ type: "spring", stiffness: 620, damping: 44, mass: 0.7 }}
-              />
-            )}
-            <span className="relative block">{render(item)}</span>
+            {render(item)}
           </button>
         </li>
       ))}
-    </motion.ul>
+    </ul>
   );
 }
 
@@ -391,23 +382,15 @@ export function CommandMenu({
         onPick={onPick}
         empty={t("ما في أمر بهالاسم")}
         render={(cmd) => (
-          <span className="flex items-center gap-2.5">
-            <cmd.Icon className="h-4 w-4 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
-            <span className="min-w-0">
-              <span className="block text-sm">{cmd.label}</span>
-              <span className="block text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                {cmd.from && (
-                  <span className="me-1.5 rounded px-1 font-mono text-[10px]" style={{ background: "var(--color-surface-2)" }} dir="ltr">
-                    {cmd.from}
-                  </span>
-                )}
-                {cmd.hint}
-                {!available(cmd) && cmd.needs === "folder" && t(" — لازم تحدد مجلد أول")}
-                {!available(cmd) && cmd.needs === "integration" && t(" — لازم تربط حساب أول")}
-                {!available(cmd) && cmd.needs === "chat" && t(" — لازم تبدأ المحادثة أول")}
-              </span>
+          <>
+            <cmd.Icon className="h-[15px] w-[15px] shrink-0" style={{ color: "var(--color-ink-muted)" }} />
+            <span className="shrink-0" style={{ opacity: available(cmd) ? 1 : 0.55 }}>
+              {cmd.label}
             </span>
-          </span>
+            <span className="min-w-0 flex-1 truncate text-xs" style={{ color: "var(--color-ink-muted)" }} title={cmd.from ? `${cmd.from} · ${cmd.hint}` : cmd.hint}>
+              {available(cmd) ? cmd.hint : cmd.needs === "folder" ? t("لازم تحدد مجلد أول") : cmd.needs === "integration" ? t("لازم تربط حساب أول") : t("لازم تبدأ المحادثة أول")}
+            </span>
+          </>
         )}
       />
     </MenuShell>
@@ -436,7 +419,11 @@ export function FileMenu({
   const [active, setActive] = useState(0);
   // The folder's files, or the user's notes (the only choice in a chat without a folder).
   const [tab, setTab] = useState<"files" | "notes">(dir ? "files" : "notes");
-  const [notes, setNotes] = useState<NoteEntry[] | null>(null);
+  const { data: notesFound, error: notesError } = useCell(notesCell, { enabled: false });
+  const notes = useMemo<NoteEntry[] | null>(
+    () => notesFound?.items.filter((e) => e.kind === "note").sort((a, b) => b.mtime - a.mtime) ?? (notesError ? [] : null),
+    [notesFound, notesError],
+  );
 
   useEffect(() => {
     if (!dir || tab !== "files") return;
@@ -459,11 +446,8 @@ export function FileMenu({
   }, [dir, query, tab]);
 
   useEffect(() => {
-    if (tab !== "notes" || notes) return;
-    notesTree()
-      .then((tree) => setNotes(tree.items.filter((e) => e.kind === "note").sort((a, b) => b.mtime - a.mtime)))
-      .catch(() => setNotes([]));
-  }, [tab, notes]);
+    if (tab === "notes") notesCell.refresh({ maxAge: 1500 }).catch(() => undefined);
+  }, [tab]);
 
   const needle = query.trim().toLowerCase();
   const shownNotes = (notes ?? []).filter((n) => !needle || n.title.toLowerCase().includes(needle) || n.path.toLowerCase().includes(needle)).slice(0, 30);
@@ -500,7 +484,7 @@ export function FileMenu({
   }, [active, files]);
 
   const tabs = onPickNote ? (
-    <div className="flex gap-1 border-b px-2 pt-2" style={{ borderColor: "var(--color-border)" }} role="tablist">
+    <div className="seg mb-1 flex-none" role="tablist">
       {(
         [
           ["files", t("ملفات المجلد")],
@@ -514,8 +498,6 @@ export function FileMenu({
           aria-selected={tab === id}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setTab(id)}
-          className="-mb-px rounded-t-lg border-b-2 px-3 py-1.5 text-xs font-medium"
-          style={{ borderColor: tab === id ? "var(--color-accent)" : "transparent", color: tab === id ? "var(--color-ink)" : "var(--color-ink-muted)" }}
         >
           {label}
         </button>
@@ -534,17 +516,12 @@ export function FileMenu({
           onPick={(n) => onPickNote?.(n.path)}
           empty={notes === null ? t("جارِ البحث…") : t("ما في ملاحظات مطابقة")}
           render={(n) => (
-            <span className="flex min-w-0 items-center gap-2">
-              <NotebookIcon className="h-4 w-4 shrink-0" style={{ color: "var(--color-accent)" }} />
-              <span className="min-w-0">
-                <span className="block truncate text-sm" dir="auto">
-                  {n.title}
-                </span>
-                <span className="block truncate text-[11px]" style={{ color: "var(--color-ink-muted)" }} dir="auto">
-                  {n.path.replace(/\.(md|markdown)$/i, "")}
-                </span>
+            <>
+              <NotebookIcon className="h-[15px] w-[15px] shrink-0" style={{ color: "var(--color-ink-muted)" }} />
+              <span className="min-w-0 flex-1 truncate" title={n.path}>
+                <bdi>{n.title}</bdi>
               </span>
-            </span>
+            </>
           )}
         />
       </MenuShell>
@@ -570,7 +547,7 @@ export function FileMenu({
           {loading ? t("جارِ البحث…") : t("ما في ملفات مطابقة")}
         </p>
       ) : (
-        <div ref={list} className="max-h-72 overflow-y-auto overscroll-contain p-1.5">
+        <div ref={list} className="max-h-64 overflow-y-auto overscroll-contain">
           <FileTree
             paths={files.map((f) => f.path)}
             selected={files[active]?.path ?? null}
@@ -628,22 +605,18 @@ export function IssueMenu({
         onPick={onPick}
         empty={loading ? t("جارِ جلب مهامك…") : t("ما في مهام مطابقة")}
         render={(issue) => (
-          <span className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-2">
-              <BrandMark provider={issue.provider} className="h-4 w-4 shrink-0" />
-              <span className="min-w-0">
-                <span className="block truncate text-sm" dir="auto">
-                  {issue.title}
-                </span>
-                <span className="font-mono text-[11px]" style={{ color: "var(--color-ink-muted)" }} dir="ltr">
-                  {issue.key}
-                </span>
-              </span>
+          <>
+            <BrandMark provider={issue.provider} className="h-[15px] w-[15px] shrink-0" />
+            <span className="shrink-0 font-mono text-[11px]" style={{ color: "var(--color-ink-muted)" }} dir="ltr">
+              {issue.key}
             </span>
-            <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
+            <span className="min-w-0 flex-1 truncate" title={issue.title}>
+              <bdi>{issue.title}</bdi>
+            </span>
+            <span className="shrink-0 text-xs" style={{ color: "var(--color-ink-muted)" }}>
               {issue.status}
             </span>
-          </span>
+          </>
         )}
       />
     </MenuShell>
@@ -720,7 +693,10 @@ export function DoneDialog({
         setIssues(list);
         setSelected((cur) => cur ?? list[0] ?? null);
       })
-      .catch(() => setIssues([]));
+      .catch((e) => {
+        setIssues([]);
+        setError(e instanceof Error ? e.message : String(e));
+      });
   }, []);
 
   async function submit() {
@@ -806,7 +782,7 @@ export function DoneDialog({
           <span className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
             {t("التعليق")}
           </span>
-          <textarea
+          <AutoTextarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             rows={6}
@@ -848,8 +824,4 @@ export function DoneDialog({
       </motion.div>
     </motion.div>
   );
-}
-
-export function MenuPortalAnimator({ children }: { children: React.ReactNode }) {
-  return <AnimatePresence>{children}</AnimatePresence>;
 }

@@ -1,5 +1,5 @@
 import { showGuide } from "../guides";
-import { locale } from "../../i18n";
+import { locale, t } from "../../i18n";
 /**
  * The one place that talks to the local backend.
  *
@@ -94,6 +94,17 @@ export function errorText(detail: unknown): string | null {
   return null;
 }
 
+/** `fetch`, saying in the user's words that the agent didn't answer (the browser's own is
+ *  "Failed to fetch"); its words stay in `detail`. */
+export async function reach(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    if ((e as { name?: string } | null)?.name === "AbortError") throw e;
+    throw Object.assign(new Error(t("ما قدرت أوصل لرفيق. استنى لحظة وجرّب كمان مرة.")), { detail: String(e), offline: true });
+  }
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Read before the first await: quietly() only covers what starts synchronously inside it.
   const counted = quietDepth === 0;
@@ -103,7 +114,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     announce();
   }
   try {
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await reach(`${baseUrl}${path}`, {
       ...init,
       cache: "no-store",
       headers: {

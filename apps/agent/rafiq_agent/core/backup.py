@@ -55,6 +55,8 @@ def _snapshot(dest: Path) -> None:
     try:
         with dst:
             src.backup(dst)
+        # The live database keeps a log beside it; the copy stands alone as one file.
+        dst.execute("PRAGMA journal_mode=DELETE")
     finally:
         dst.close()
         src.close()

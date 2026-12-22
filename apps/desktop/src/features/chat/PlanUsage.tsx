@@ -97,7 +97,7 @@ export function PlanUsageRing({ accountId, refreshKey }: { accountId: string; re
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-1.5 rounded-full px-2 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+        className="tap tap-text shrink-0 text-xs"
         style={{ color: usage.limited ? "var(--color-danger)" : "var(--color-ink-muted)" }}
         aria-label={label}
         title={label}
@@ -137,7 +137,7 @@ export function PlanUsageRing({ accountId, refreshKey }: { accountId: string; re
                       {t("اللي بيعرفه رفيق عن استخدامه لخطتك.")}
                     </p>
                   </div>
-                  <button type="button" onClick={() => setOpen(false)} aria-label={t("إغلاق")} className="rounded-full p-2 transition-colors hover:bg-[var(--color-surface-2)]">
+                  <button type="button" onClick={() => setOpen(false)} aria-label={t("إغلاق")} className="rounded-[8px] p-2 transition-colors hover:bg-[var(--color-surface-2)]">
                     <XIcon className="h-4 w-4" />
                   </button>
                 </div>

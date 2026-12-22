@@ -9,6 +9,7 @@ import { Button, EmptyState } from "../components/ui";
 import { FolderIcon, ModelsIcon, PlusIcon, SparkIcon, TasksIcon } from "../components/Icons";
 import { MotionDemo } from "../features/motion/MotionDemo";
 import { t } from "../i18n";
+import { AutoTextarea } from "../components/AutoTextarea";
 
 const SWATCHES = ["bg", "surface", "surface-2", "border", "ink", "ink-muted", "inverse", "on-inverse", "accent", "danger", "success"];
 
@@ -132,7 +133,7 @@ export function DesignSystemPage() {
       <Section name="Inputs">
         <Block className="flex flex-col gap-2">
           <input className="input" placeholder={t("اكتب شو بدك، ورفيق بيبلّش محادثة…")} aria-label="Input" />
-          <textarea className="input" rows={2} defaultValue={`Latin + ${t("المحادثات")}`} dir="auto" aria-label="Textarea" />
+          <AutoTextarea className="input" rows={2} defaultValue={`Latin + ${t("المحادثات")}`} dir="auto" aria-label="Textarea" />
         </Block>
       </Section>
 

@@ -21,13 +21,19 @@ import {
   IconIcons,
   IconAdjustmentsHorizontal,
   IconBolt,
+  IconBrain,
+  IconCheck,
+  IconDots,
+  IconSlash,
   IconClick,
   IconBell,
   IconArrowBackUp,
   IconLayoutColumns,
+  IconLayoutGrid,
   IconLayoutKanban,
   IconGitPullRequest,
   IconKey,
+  IconDeviceLaptop,
   IconSubtask,
 
   IconArchive,
@@ -86,6 +92,7 @@ import {
   IconTerminal2,
   IconTrash,
   IconUpload,
+  IconUserCircle,
   IconWallet,
   IconWand,
   IconWorld,
@@ -146,9 +153,11 @@ export const GitIcon = make(IconGitBranch);
 export const BellIcon = make(IconBell);
 export const UndoIcon = make(IconArrowBackUp);
 export const BoardIcon = make(IconLayoutKanban);
+export const LayoutIcon = make(IconLayoutGrid);
 export const SplitIcon = make(IconLayoutColumns);
 export const PullRequestIcon = make(IconGitPullRequest);
 export const KeyIcon = make(IconKey);
+export const LaptopIcon = make(IconDeviceLaptop);
 export const SubtaskIcon = make(IconSubtask);
 export const ListIcon = make(IconList);
 export const GlobeIcon = make(IconWorld);
@@ -165,6 +174,7 @@ export const BulbIcon = make(IconBulb);
 export const LayersIcon = make(IconLayersSubtract);
 export const PhotoIcon = make(IconPhoto);
 export const WalletIcon = make(IconWallet);
+export const UserIcon = make(IconUserCircle);
 
 export function SpinnerIcon({ className, style }: IconProps) {
   return <IconLoader2 size={20} stroke={1.75} className={`${className ?? ""} animate-spin`} style={style} aria-hidden />;
@@ -189,4 +199,8 @@ export const CubeIcon = make(IconCube);
 export const IconsIcon = make(IconIcons);
 export const AdjustIcon = make(IconAdjustmentsHorizontal);
 export const BoltIcon = make(IconBolt);
+export const BrainIcon = make(IconBrain);
+export const CheckIcon = make(IconCheck);
+export const DotsIcon = make(IconDots);
+export const SlashIcon = make(IconSlash);
 export const PickIcon = make(IconClick);

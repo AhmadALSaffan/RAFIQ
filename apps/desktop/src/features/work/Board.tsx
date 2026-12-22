@@ -8,7 +8,8 @@ import { listIssueStatuses, setIssueStatus } from "../../lib/api";
 import type { TrackerIssue } from "../../lib/types";
 import { listContainer } from "../../lib/motion";
 import { notify } from "../../lib/toast";
-import { CATEGORY_COLOR, CATEGORY_LABEL, IssueCard, issueId } from "./pieces";
+import { CATEGORY_LABEL } from "./arrange";
+import { CATEGORY_COLOR, IssueCard, issueId } from "./pieces";
 import { t } from "../../i18n";
 
 const COLUMNS = ["todo", "in_progress", "done"] as const;
@@ -51,7 +52,7 @@ export function Board({
   }
 
   return (
-    <div className="grid min-h-0 gap-3" style={{ gridTemplateColumns: "repeat(3, minmax(220px, 1fr))" }}>
+    <div className="grid min-h-0 gap-3" style={{ gridTemplateColumns: "repeat(3, minmax(190px, 1fr))" }}>
       {COLUMNS.map((column) => {
         const items = issues.filter((i) => (i.status_category ?? "todo") === column);
         return (
@@ -66,7 +67,7 @@ export function Board({
               e.preventDefault();
               void drop(column, e.dataTransfer.getData("text/plain"));
             }}
-            className="flex min-h-40 flex-col gap-2 rounded-2xl p-2 transition-colors"
+            className="flex min-h-40 flex-col gap-2 rounded-xl p-2 transition-colors"
             style={{
               background: over === column ? "color-mix(in oklch, var(--color-inverse) 8%, var(--color-surface-2))" : "var(--color-surface-2)",
             }}

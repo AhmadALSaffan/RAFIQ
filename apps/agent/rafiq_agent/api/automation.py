@@ -5,6 +5,7 @@ import contextlib
 import json
 import re
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -164,6 +165,13 @@ CATALOG_FILE = Path(__file__).resolve().parent.parent / "data" / "templates_cata
 CATALOG_URL = "https://raw.githubusercontent.com/AhmadALSaffan/RAFIQ/main/apps/agent/rafiq_agent/data/templates_catalog.json"
 
 
+# The answer in hand and when to ask again: an hour after the repository's list, five minutes
+# after a failure (offline, the page would otherwise wait for the network each time it opens).
+_catalog: tuple[float, CatalogOut] | None = None
+CATALOG_FRESH_S = 3600
+CATALOG_RETRY_S = 300
+
+
 def _catalog_items(raw: object) -> list[CatalogTemplate]:
     items = raw.get("templates", []) if isinstance(raw, dict) else raw
     out = []
@@ -183,20 +191,27 @@ def _catalog_items(raw: object) -> list[CatalogTemplate]:
 async def template_catalog() -> CatalogOut:
     """Community templates: the latest list from the repository, else the copy that ships
     with the app."""
+    global _catalog
+    if _catalog and time.monotonic() < _catalog[0]:
+        return _catalog[1]
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             response = await client.get(CATALOG_URL, follow_redirects=True)
             response.raise_for_status()
             items = _catalog_items(response.json())
             if items:
-                return CatalogOut(source="remote", templates=items)
+                out = CatalogOut(source="remote", templates=items)
+                _catalog = (time.monotonic() + CATALOG_FRESH_S, out)
+                return out
     except Exception:  # noqa: BLE001 - offline is normal
         pass
     try:
         items = _catalog_items(json.loads(CATALOG_FILE.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         items = []
-    return CatalogOut(source="bundled", templates=items)
+    out = CatalogOut(source="bundled", templates=items)
+    _catalog = (time.monotonic() + CATALOG_RETRY_S, out)
+    return out
 
 
 @router.get("/templates/export", response_model=list[TemplateIn])

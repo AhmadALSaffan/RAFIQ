@@ -7,16 +7,14 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
 import { listLogs, readLog, quietly } from "../../lib/api";
 import { canPickNatively, revealPath } from "../../lib/folders";
-import { snappy } from "../../lib/motion";
 import type { LogInfo, LogOut } from "../../lib/types";
-import { Button, EmptyState } from "../../components/ui";
-import { CopyIcon, FolderIcon, RefreshIcon, SearchIcon } from "../../components/Icons";
-import { Hint, Section, Switch } from "./controls";
+import { EmptyState } from "../../components/ui";
+import { PickMenu } from "../../components/PickMenu";
+import { CheckIcon, CopyIcon, FolderIcon, RefreshIcon, SearchIcon } from "../../components/Icons";
+import { Section, ToggleRow } from "./controls";
 import { locale, t } from "../../i18n";
-import { roving } from "../../lib/keyboard";
 
 const SHORT = 500;
 const LONG = 5000;
@@ -126,93 +124,61 @@ export function LogsSettings() {
     <Section
       title={t("السجلات")}
       action={
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs" style={muted}>
-            <Switch checked={live} onChange={setLive} label={t("تحديث تلقائي")} />
-            {t("تحديث تلقائي")}
-          </label>
-          <Button
-            variant="ghost"
-            className="px-2 py-1 text-xs"
-            onClick={() => {
-              void refreshList();
-              void load();
-            }}
-          >
-            <RefreshIcon className="h-3.5 w-3.5" />
-            {t("حدّث")}
-          </Button>
-        </div>
+        <button
+          type="button"
+          className="tap"
+          aria-label={t("حدّث")}
+          title={t("حدّث")}
+          onClick={() => {
+            void refreshList();
+            void load();
+          }}
+        >
+          <RefreshIcon className="h-4 w-4" />
+        </button>
       }
     >
-      <Hint>{t("المفاتيح والتوكنات وكلمات السر بتنخفى قبل ما توصل هون، فالسجل آمن تنسخه وتبعته مع أي مشكلة.")}</Hint>
+      <ToggleRow
+        label={t("تحديث تلقائي")}
+        hint={t("المفاتيح والتوكنات وكلمات السر بتنخفى قبل ما توصل هون، فالسجل آمن تنسخه وتبعته مع أي مشكلة.")}
+        checked={live}
+        onChange={setLive}
+      />
 
       {list !== null && list.length === 0 && (
         <EmptyState compact scene="settings" title={t("ما في سجلات لسا")} text={t("سجل رفيق بينكتب بالنسخة المثبّتة من التطبيق، وكل خادم MCP محلي بيكتب سجله أول ما يشتغل.")} />
       )}
 
       {list && list.length > 0 && (
-        <>
-          <div ref={roving} className="flex flex-wrap gap-1.5" role="tablist" aria-label={t("السجلات")}>
-            {list.map((item) => {
-              const on = item.id === active;
-              return (
-                <button
-                  key={item.id}
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => {
-                    setActive(item.id);
-                    setLines(SHORT);
-                    setFilter("");
-                  }}
-                  className="relative rounded-xl px-3 py-1.5 text-start transition-colors"
-                  style={{ color: on ? "var(--color-ink)" : "var(--color-ink-muted)" }}
-                  title={when(item.modified)}
-                >
-                  {on && (
-                    <motion.span
-                      layoutId="log-pill"
-                      className="absolute inset-0 rounded-xl"
-                      style={{ background: "var(--color-surface)" }}
-                      transition={snappy}
-                    />
-                  )}
-                  <span className="relative block text-sm font-medium">{item.name}</span>
-                  <span className="relative block text-[11px] tabular-nums" style={muted}>
-                    {item.kind === "agent" ? t("رفيق") : "MCP"} · {bytes(item.size)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="overflow-hidden rounded-2xl" style={{ background: "var(--color-surface)" }}>
-            <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2" style={{ borderColor: "var(--color-border)" }}>
-              <div className="relative min-w-40 flex-1">
-                <SearchIcon className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={muted} />
-                <input
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  placeholder={t("فلتر السطور…")}
-                  aria-label={t("فلتر السطور…")}
-                  className="input w-full py-1 ps-7 text-xs"
-                />
-              </div>
-              <span className="text-[11px] tabular-nums" style={muted}>
+        <div>
+          <div className="set-log">
+            <div className="set-log-head">
+              <PickMenu
+                label={t("السجلات")}
+                value={active ?? ""}
+                options={list.map((item) => ({ value: item.id, label: `${item.name} · ${bytes(item.size)}`, hint: when(item.modified) }))}
+                onChange={(id) => {
+                  setActive(id);
+                  setLines(SHORT);
+                  setFilter("");
+                }}
+              />
+              <label className="work-find set-log-find">
+                <SearchIcon className="h-4 w-4 shrink-0" />
+                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("فلتر السطور…")} aria-label={t("فلتر السطور…")} />
+              </label>
+              <span className="set-note num shrink-0">
                 {filter.trim()
                   ? t("{0} من {1} سطر", { 0: String(shown.length), 1: String(log?.lines ?? 0) })
                   : t("{0} سطر", { 0: String(log?.lines ?? 0) })}
               </span>
-              <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void copy()} disabled={!shown.length}>
-                <CopyIcon className="h-3.5 w-3.5" />
-                {copied ? t("انتسخ") : t("انسخ")}
-              </Button>
+              <button type="button" className="tap" onClick={() => void copy()} disabled={!shown.length} aria-label={t("انسخ")} title={copied ? t("انتسخ") : t("انسخ")}>
+                {copied ? <CheckIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
+              </button>
               {native && log && (
-                <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void revealPath(log.path)}>
-                  <FolderIcon className="h-3.5 w-3.5" />
-                  {t("افتح المجلد")}
-                </Button>
+                <button type="button" className="tap" onClick={() => void revealPath(log.path)} aria-label={t("افتح المجلد")} title={t("افتح المجلد")}>
+                  <FolderIcon className="h-4 w-4" />
+                </button>
               )}
             </div>
 
@@ -248,11 +214,11 @@ export function LogsSettings() {
               ))}
             </pre>
           </div>
-        </>
+        </div>
       )}
 
       {error && (
-        <p className="text-xs" style={{ color: "var(--color-danger)" }} role="alert">
+        <p className="set-bad" role="alert">
           {error}
         </p>
       )}

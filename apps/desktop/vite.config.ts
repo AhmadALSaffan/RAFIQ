@@ -85,6 +85,9 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    // Rust's build folder has thousands of folders; watching them kept the dev server busy
+    // for most of a minute before the first page.
+    watch: { ignored: ["**/src-tauri/**", "**/test-results/**"] },
   },
   envPrefix: ["VITE_", "TAURI_"],
   // WebView2 is current Chromium: modern syntax in pre-bundled dependencies too.
@@ -98,6 +101,8 @@ export default defineConfig({
   test: {
     // Unit tests cover the pure logic — reducers, bidi, layout, time — not the pixels.
     environment: "jsdom",
-    include: ["src/**/*.test.ts"],
+    // The slowest (mixing sound sample by sample) needs more than 5 s on a busy computer.
+    testTimeout: 20_000,
+    include: ["src/**/*.test.{ts,tsx}"],
   },
 });

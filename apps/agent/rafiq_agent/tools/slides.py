@@ -380,4 +380,4 @@ class SlidesWriteTool(Tool):
             target.write_bytes(data)
         except PermissionError:
             return ToolResult(ok=False, output=f"{target.name} is open in another program (PowerPoint?) — close it and try again")
-        return ToolResult(ok=True, output=f"wrote {target.name} ({len(data)} bytes, {len(parse_outline(outline)[2]) + 1} slides)")
+        return ToolResult(ok=True, output=f"wrote {target.name} ({len(data)} bytes, {len(parse_outline(outline)[2]) + 1} slides)", file=target)

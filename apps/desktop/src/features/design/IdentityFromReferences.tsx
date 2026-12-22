@@ -4,6 +4,7 @@
  * which opens in the builder to edit before anything is saved (core/identity_refs.py).
  */
 
+import { ModelMenu } from "../../components/ModelMenu";
 import { useState } from "react";
 import { identityFromReferences, uploadAttachment } from "../../lib/api";
 import type { IdentityProposal, LlmModel } from "../../lib/types";
@@ -11,6 +12,7 @@ import { Button } from "../../components/ui";
 import { SparkIcon } from "../../components/Icons";
 import { FileDropzone, type FileDropzoneUpload } from "../../components/arc/file-dropzone/file-dropzone";
 import { t } from "../../i18n";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 const ACCEPT = "image/*,.html,.htm,.css";
 
@@ -74,7 +76,7 @@ export function IdentityFromReferences({
             <span className="text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
               {t("روابط (كل رابط بسطر)")}
             </span>
-            <textarea
+            <AutoTextarea
               value={links}
               onChange={(e) => setLinks(e.currentTarget.value)}
               rows={3}
@@ -99,7 +101,7 @@ export function IdentityFromReferences({
             <span className="text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
               {t("شو عجبك فيها؟ (اختياري)")}
             </span>
-            <textarea
+            <AutoTextarea
               value={notes}
               onChange={(e) => setNotes(e.currentTarget.value)}
               rows={2}
@@ -116,13 +118,7 @@ export function IdentityFromReferences({
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3" style={{ borderColor: "var(--color-border)" }}>
-        <select value={modelId} onChange={(e) => setModelId(e.currentTarget.value)} className="input w-48" aria-label={t("النموذج")}>
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
+        <ModelMenu field models={models} value={modelId} onChange={setModelId} />
         <div className="flex items-center gap-2">
           {error && (
             <span className="max-w-xs text-xs" style={{ color: "var(--color-danger)" }}>

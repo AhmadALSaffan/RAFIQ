@@ -9,13 +9,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
+import { MenuPanel, useGlide } from "../../components/MenuPanel";
 import {
   IconBold,
   IconCheck,
   IconChevronDown,
+  IconChevronLeft,
   IconCode,
   IconDownload,
-  IconEye,
   IconFileTypeDocx,
   IconFileTypePdf,
   IconH1,
@@ -28,7 +29,6 @@ import {
   IconListNumbers,
   IconListTree,
   IconNotebook,
-  IconPencil,
   IconPhoto,
   IconQuote,
   IconSeparatorHorizontal,
@@ -37,10 +37,12 @@ import {
   IconStrikethrough,
   IconTable,
 } from "@tabler/icons-react";
-import { assistNote, exportNote, listModels, readNote, saveNote, saveNoteImage, type AssistAction, type NoteFile } from "../../lib/api";
+import { assistNote, exportNote, readNote, saveNote, saveNoteImage, type AssistAction, type NoteFile } from "../../lib/api";
+import { useUsableModels } from "../../lib/lists";
 import type { LlmModel } from "../../lib/types";
 import { NoteEditor, type FormatCommand, type NoteEditorHandle } from "../../components/notes/NoteEditor";
 import { NoteView } from "../../components/notes/NoteView";
+import { Segments } from "../../components/Segments";
 import { BrandMark } from "../../components/BrandMark";
 import { Button, EmptyState } from "../../components/ui";
 import { noteHeadings, wordsDir } from "../../lib/noteBidi";
@@ -123,7 +125,7 @@ export function NoteWorkspace({ path, onSaved, onOpenNote, onBack, actions, focu
   const [outline, setOutline] = useState(() => stored(OUTLINE_KEY) !== "off");
   const [assist, setAssist] = useState<AssistState | null>(null);
   const [printing, setPrinting] = useState(false);
-  const [models, setModels] = useState<LlmModel[]>([]);
+  const models = useUsableModels();
   const [assistModel, setAssistModel] = useState<string | null>(() => stored(ASSIST_MODEL_KEY));
 
   const editor = useRef<NoteEditorHandle>(null);
@@ -136,11 +138,6 @@ export function NoteWorkspace({ path, onSaved, onOpenNote, onBack, actions, focu
   const savedHook = useRef(onSaved);
   savedHook.current = onSaved;
 
-  useEffect(() => {
-    listModels()
-      .then((list) => setModels(list.filter((m) => m.verify_ok !== false)))
-      .catch(() => setModels([]));
-  }, []);
 
   // The model "Help me" runs on: the one picked here, or the chat's, or the first that works.
   const helper = models.find((m) => m.id === assistModel) ?? models.find((m) => m.id === savedModel()) ?? models[0] ?? null;
@@ -403,13 +400,18 @@ export function NoteWorkspace({ path, onSaved, onOpenNote, onBack, actions, focu
   return (
     <>
       <header className="flex flex-wrap items-center gap-3 border-b px-5 py-3" style={{ borderColor: "var(--color-border)" }}>
+        {onBack && (
+          <button type="button" className="tap tap-m work-back !m-0" onClick={onBack} aria-label={t("رجوع")} title={t("رجوع")}>
+            <IconChevronLeft size={18} className="arc-mirror" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-bold" dir={wordsDir(title) ?? direction()} style={{ fontFamily: "var(--font-display)" }}>
             {title || t("بدون عنوان")}
           </p>
           <p className="flex items-center gap-2 truncate text-xs" style={{ color: "var(--color-ink-muted)" }}>
             {note.external && (
-              <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--color-surface-2)" }}>
+              <span className="rounded-[8px] px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--color-surface-2)" }}>
                 {t("ملف من جهازك")}
               </span>
             )}
@@ -426,25 +428,16 @@ export function NoteWorkspace({ path, onSaved, onOpenNote, onBack, actions, focu
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl p-1" style={{ background: "var(--color-surface-2)" }} role="tablist">
-          {(["write", "read"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={mode === m}
-              onClick={() => switchMode(m)}
-              className="relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium"
-              style={{ color: mode === m ? "var(--color-ink)" : "var(--color-ink-muted)" }}
-              title={t("Ctrl+E للتبديل")}
-            >
-              {mode === m && <motion.span layoutId="note-mode" className="absolute inset-0 rounded-lg" style={{ background: "var(--color-surface)" }} transition={{ duration: 0.2 }} />}
-              <span className="relative flex items-center gap-1.5">
-                {m === "write" ? <IconPencil size={15} /> : <IconEye size={15} />}
-                {m === "write" ? t("كتابة") : t("قراءة")}
-              </span>
-            </button>
-          ))}
+        <div title={t("Ctrl+E للتبديل")}>
+          <Segments
+            options={[
+              { id: "write", label: t("كتابة") },
+              { id: "read", label: t("قراءة") },
+            ]}
+            value={mode}
+            onChange={switchMode}
+            label={t("كتابة أو قراءة")}
+          />
         </div>
 
         <div className="flex items-center gap-1">
@@ -568,7 +561,7 @@ function SaveStatus({ status }: { status: Status }) {
   const color = status === "conflict" || status === "error" ? "var(--color-danger)" : "var(--color-ink-muted)";
   return (
     <span className="flex shrink-0 items-center gap-1" style={{ color }}>
-      <span className="h-1.5 w-1.5 rounded-full" style={{ background: status === "saved" ? "var(--color-success)" : color }} />
+      <span className="h-1.5 w-1.5 rounded-[2px]" style={{ background: status === "saved" ? "var(--color-success)" : color }} />
       {label}
     </span>
   );
@@ -582,8 +575,8 @@ export function HeaderButton({ label, onClick, children, active = false }: { lab
       title={label}
       aria-label={label}
       aria-pressed={active || undefined}
-      className="grid h-9 w-9 place-items-center rounded-lg transition-colors hover:bg-[var(--color-surface-2)]"
-      style={{ color: active ? "var(--color-accent)" : "var(--color-ink-muted)" }}
+      className="tap"
+      style={active ? { color: "var(--color-accent)" } : undefined}
     >
       {children}
     </button>
@@ -592,6 +585,7 @@ export function HeaderButton({ label, onClick, children, active = false }: { lab
 
 function ExportMenu({ onPdf, onWord }: { onPdf: () => void; onWord: () => void }) {
   const [open, setOpen] = useState(false);
+  const { list, props: glide } = useGlide<HTMLDivElement>();
   return (
     <div className="relative">
       <HeaderButton label={t("صدّر")} onClick={() => setOpen((o) => !o)}>
@@ -601,14 +595,7 @@ function ExportMenu({ onPdf, onWord }: { onPdf: () => void; onWord: () => void }
         {open && (
           <>
             <button type="button" tabIndex={-1} aria-label={t("سكّر")} className="fixed inset-0 z-10 cursor-default" onClick={() => setOpen(false)} />
-            <motion.div
-              initial={{ opacity: 0, y: -4, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.98 }}
-              transition={{ duration: 0.15 }}
-              className="absolute end-0 top-full z-30 mt-1 w-52 overflow-hidden rounded-xl border p-1 shadow-lg"
-              style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-            >
+            <MenuPanel ref={list} {...glide} className="glide end-0 top-full mt-1 w-52">
               {[
                 { label: t("PDF (طباعة ← حفظ كـ PDF)"), Icon: IconFileTypePdf, run: onPdf },
                 { label: t("ملف Word"), Icon: IconFileTypeDocx, run: onWord },
@@ -620,13 +607,13 @@ function ExportMenu({ onPdf, onWord }: { onPdf: () => void; onWord: () => void }
                     setOpen(false);
                     run();
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-sm transition-colors hover:bg-[var(--color-surface-2)]"
+                  className="menu-row"
                 >
                   <Icon size={17} style={{ color: "var(--color-accent)" }} />
                   {label}
                 </button>
               ))}
-            </motion.div>
+            </MenuPanel>
           </>
         )}
       </AnimatePresence>
@@ -658,6 +645,7 @@ function Toolbar({
   onModel: (id: string) => void;
 }) {
   const [assistOpen, setAssistOpen] = useState(false);
+  const { list, props: glide } = useGlide<HTMLDivElement>();
   const [choosing, setChoosing] = useState(false);
   const groups: { command: FormatCommand; label: string; Icon: typeof IconBold }[][] = [
     [
@@ -708,31 +696,23 @@ function Toolbar({
         <button
           type="button"
           onClick={() => (assistOpen ? close() : setAssistOpen(true))}
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors"
-          style={{ background: "color-mix(in oklch, var(--color-accent) 14%, transparent)", color: "var(--color-accent)" }}
+          className="tap tap-m tap-text tap-field"
           aria-expanded={assistOpen}
         >
-          <IconSparkles size={16} />
+          <IconSparkles size={16} style={{ color: "var(--color-accent)" }} />
           {t("ساعدني")}
         </button>
         <AnimatePresence>
           {assistOpen && (
             <>
               <button type="button" tabIndex={-1} aria-label={t("سكّر")} className="fixed inset-0 z-10 cursor-default" onClick={close} />
-              <motion.div
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.15 }}
-                className="absolute end-0 top-full z-20 mt-1 w-72 overflow-hidden rounded-xl border p-1 shadow-lg"
-                style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-              >
+              <MenuPanel ref={list} {...glide} className="glide end-0 top-full mt-1 w-72">
                 {/* Which model helps: shown, and changed from here. */}
                 <button
                   type="button"
                   onClick={() => setChoosing((c) => !c)}
                   disabled={!models.length}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-start transition-colors hover:bg-[var(--color-surface-2)] disabled:cursor-default"
+                  className="menu-row disabled:cursor-default"
                   aria-expanded={choosing}
                 >
                   <span className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
@@ -804,7 +784,7 @@ function Toolbar({
                       close();
                       onAssist(action);
                     }}
-                    className="flex w-full flex-col rounded-lg px-3 py-2 text-start transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-50"
+                    className="menu-row menu-row-2 disabled:opacity-50"
                   >
                     <span className="text-sm font-medium">{label()}</span>
                     <span className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
@@ -812,7 +792,7 @@ function Toolbar({
                     </span>
                   </button>
                 ))}
-              </motion.div>
+              </MenuPanel>
             </>
           )}
         </AnimatePresence>
@@ -829,8 +809,7 @@ function ToolButton({ label, onClick, children }: { label: string; onClick: () =
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="grid h-8 w-8 place-items-center rounded-md transition-colors hover:bg-[var(--color-surface-2)]"
-      style={{ color: "var(--color-ink-muted)" }}
+      className="tap tap-m"
     >
       {children}
     </button>

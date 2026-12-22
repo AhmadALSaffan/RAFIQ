@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import json
 import re
+import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -68,6 +69,7 @@ from rafiq_agent.core.prompts import (
     WEB_NOTE,
 )
 from rafiq_agent.core.vision import describe_attachments
+from rafiq_agent.core.workspace import workspace_root
 from rafiq_agent.i18n import all_translations, tr
 from rafiq_agent.llm import usage
 from rafiq_agent.llm.base import LlmProvider
@@ -108,6 +110,10 @@ def active_turn(chat_id: str) -> "ChatTurn | None":
     return _turns.get(chat_id)
 
 
+def active_ids() -> list[str]:
+    return list(_turns)
+
+
 def turns_running() -> bool:
     """Is any chat writing a reply right now? (Restoring a backup waits for none.)"""
     return bool(_turns)
@@ -142,6 +148,15 @@ class ChatError(Exception):
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+# How much text one replayed event holds before the next one starts.
+REPLAY_CHUNK = 2000
+
+
+def _joins(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Two pieces of the same run of text (or of thinking)."""
+    return before["type"] == after["type"] and after["type"] in ("delta", "reasoning")
 
 
 def sse(payload: dict[str, Any]) -> str:
@@ -367,10 +382,19 @@ KNOWLEDGE_REDO = (
 
 
 async def save_assistant(
-    chat_id: str, content: str, reasoning: str, parts: list[dict[str, Any]], model_id: str
-) -> ChatMessageOut:
-    """Stores the reply and, for a design chat, keeps the design's preview and spec in step."""
+    chat_id: str,
+    content: str,
+    reasoning: str,
+    parts: list[dict[str, Any]],
+    model_id: str,
+    spent: dict[str, Any] | None = None,
+) -> ChatMessageOut | None:
+    """Stores the reply and, for a design chat, keeps the design's preview and spec in step.
+    None when the chat was deleted while its reply was being written."""
     async with SessionLocal() as session:
+        chat = await session.get(Chat, chat_id)
+        if chat is None:
+            return None
         message = ChatMessage(
             chat_id=chat_id,
             role="assistant",
@@ -378,12 +402,11 @@ async def save_assistant(
             reasoning=reasoning or None,
             parts=parts or None,
             model_id=model_id,
+            usage=spent,
         )
         session.add(message)
-        chat = await session.get(Chat, chat_id)
-        if chat:
-            chat.updated_at = now()
-        if chat and chat.mode == "design":
+        chat.updated_at = now()
+        if chat.mode == "design":
             await _sync_design(session, chat_id, content)
         await session.commit()
         await session.refresh(message)
@@ -452,10 +475,12 @@ class ChatTurn:
         self.attachment_ids = attachment_ids
 
         self.parts: list[dict[str, Any]] = []
+        self.reasoning = ""
         self.events: list[dict[str, Any]] = []
         self.listeners: set[asyncio.Queue[dict[str, Any] | None]] = set()
         self.ended = False
         self.saved = False
+        self.began = time.monotonic()
         self.worker: asyncio.Task | None = None
         # Asked to stop. Kept as a flag as well as a cancel, because the stop can land in
         # the moment between claiming the chat and the worker existing.
@@ -969,8 +994,13 @@ class ChatTurn:
         return next((p for p in self.parts if p.get("id") == part_id), None)
 
     def _emit(self, item: dict[str, Any]) -> None:
-        """Records an event and hands it to every page watching this reply."""
-        self.events.append(item)
+        """Records an event and hands it to every page watching this reply. Words are kept
+        in larger pieces, so opening the chat again replays a page, not every token of it."""
+        last = self.events[-1] if self.events else None
+        if last is not None and _joins(last, item) and len(last["text"]) < REPLAY_CHUNK:
+            self.events[-1] = {"type": item["type"], "text": last["text"] + item["text"]}
+        else:
+            self.events.append(item)
         for listener in self.listeners:
             listener.put_nowait(item)
 
@@ -1024,6 +1054,7 @@ class ChatTurn:
         self._emit({"type": "delta", "text": text})
 
     async def _on_reasoning_delta(self, text: str) -> None:
+        self.reasoning += text
         self._emit({"type": "reasoning", "text": text})
 
     async def _on_tool_call(self, call_id: str, name: str, _category: str, args: dict[str, Any]) -> None:
@@ -1044,7 +1075,26 @@ class ChatTurn:
             self.parts.append(part)
             self._emit({"type": "tool_call", "id": call_id, "tool": name, "args": {}})
         part.update(ok=ok, output=clip(output))
-        self._emit({"type": "tool_result", "id": call_id, "ok": ok, "output": clip(output)})
+        made = {"file": part["file"]} if "file" in part else {}
+        self._emit({"type": "tool_result", "id": call_id, "ok": ok, "output": clip(output), **made})
+
+    async def _on_preparing(self, name: str, path: str | None) -> None:
+        if name not in TASK_TOOLS:
+            self._emit({"type": "preparing", "tool": name, **({"path": path} if path else {}), **({} if self.working_dir else {"loose": True})})
+
+    async def _on_file(self, call_id: str, target: Path) -> None:
+        """The step wrote a file: kept with it, so the reply can offer it to the user."""
+        part = self._find_part(call_id)
+        if part is None:
+            return
+        # No folder of its own: the file is in Rafiq's documents, so the card is how it's reached.
+        home = Path(self.working_dir) if self.working_dir else workspace_root() / "documents"
+        try:
+            path = target.resolve().relative_to(home.resolve()).as_posix()
+            size = target.stat().st_size
+        except (OSError, ValueError):
+            return
+        part["file"] = {"dir": str(home), "path": path, "size": size, **({} if self.working_dir else {"loose": True})}
 
     async def _permit(
         self, name: str, category: str, args: dict[str, Any], preview: str | None = None
@@ -1092,29 +1142,46 @@ class ChatTurn:
 
     # ── Running ──────────────────────────────────────────────────────────────────────
 
-    def _emit_usage(self, spent: Any) -> None:
+    def _usage(self, spent: Any) -> dict[str, Any] | None:
         """What this reply cost, so the number is in front of the person who pays it."""
         total = spent.total()
         if not total:
-            return
+            return None
         # How full the model's window is now: the last call read the whole conversation
         # and added its answer — what the next message starts from.
         last = spent.calls[-1] if spent.calls else None
         window = getattr(self.llm, "context_window", None)
-        self._emit(
-            {
-                "type": "usage",
-                "prompt_tokens": total.prompt_tokens,
-                "completion_tokens": total.completion_tokens,
-                "cached_tokens": total.cached_tokens,
-                "cost_usd": round(total.cost_usd, 6),
-                "context_tokens": (last.prompt_tokens + last.completion_tokens) if last else None,
-                "context_window": window if isinstance(window, int) else None,
-                # How fast the model wrote, and how long it took to start (reading the prompt).
-                "tokens_per_second": spent.tokens_per_second(),
-                "first_token_seconds": round(total.first_token, 2) if total.first_token is not None else None,
-            }
-        )
+        return {
+            "prompt_tokens": total.prompt_tokens,
+            "completion_tokens": total.completion_tokens,
+            "cached_tokens": total.cached_tokens,
+            "cost_usd": round(total.cost_usd, 6),
+            "context_tokens": (last.prompt_tokens + last.completion_tokens) if last else None,
+            "context_window": window if isinstance(window, int) else None,
+            # How fast the model wrote, and how long it took to start (reading the prompt).
+            "tokens_per_second": spent.tokens_per_second(),
+            "first_token_seconds": round(total.first_token, 2) if total.first_token is not None else None,
+        }
+
+    def _on_retry(self, attempt: int) -> None:
+        """The provider stumbled and is being asked again: said, so the wait isn't a mystery."""
+        self._emit({"type": "retrying", "attempt": attempt})
+
+    async def _finish(self, content: str, parts: list[dict[str, Any]], spent: dict[str, Any] | None = None) -> None:
+        """Saves the reply and closes the stream with it. A reply with nothing in it (or whose
+        chat was deleted meanwhile) isn't kept: the stream just ends."""
+        self.saved = True
+        saved = None
+        if content or parts or self.reasoning:
+            # How long it took and whether it was stopped stay with it, whatever it cost.
+            took = {"seconds": round(time.monotonic() - self.began, 1), **({"stopped": True} if self.stopped else {})}
+            saved = await save_assistant(self.chat_id, content, self.reasoning, parts, self.model_id, {**(spent or {}), **took})
+        if saved is None:
+            self._emit({"type": "stopped"})
+            return
+        if spent:
+            self._emit({"type": "usage", **spent})
+        self._emit({"type": "done", "message": saved.model_dump()})
 
     def _text_so_far(self) -> str:
         return "".join(p.get("text", "") for p in self.parts if p["kind"] == "text")
@@ -1138,6 +1205,8 @@ class ChatTurn:
         usage.scope("chat", self.chat_id, self.model_id, getattr(self, "workspace_id", None)).apply()
         spent = usage.collect()
         spent.__enter__()
+        if hasattr(self.llm, "on_retry"):
+            self.llm.on_retry = self._on_retry
         try:
             if self.routed:
                 self._emit({"type": "routed", "part": self.routed})
@@ -1160,6 +1229,8 @@ class ChatTurn:
                     on_turn_text=self._on_turn_text,
                     on_tool_call=self._on_tool_call,
                     on_tool_result=self._on_tool_result,
+                    on_preparing=self._on_preparing,
+                    on_file=self._on_file,
                     on_redo=self._on_redo,
                     spend_gate=spend_gate,
                 ),
@@ -1189,41 +1260,42 @@ class ChatTurn:
                         ),
                     }
                 )
-            saved = await save_assistant(
-                self.chat_id, result.text, result.reasoning, self.parts, self.model_id
-            )
-            self.saved = True
-            self._emit_usage(spent)
-            self._emit({"type": "done", "message": saved.model_dump()})
+            if result.status == "max_iterations":
+                # Out of steps, not out of work: say so, with a way to go on.
+                part = {
+                    "kind": "notice",
+                    "text": tr("وصلت لحد الخطوات بالرد الواحد، والشغل لسا ما خلص."),
+                    "action": "continue",
+                }
+                self.parts.append(part)
+                self._emit({"type": "notice", "part": part})
+            self.reasoning = result.reasoning or self.reasoning
+            await self._finish(result.text, self.parts, self._usage(spent))
         except asyncio.CancelledError:
             # Stopped (by the user, or the app closing): keep whatever was produced, so the
             # history stays honest. The stop was asked for, so it ends the reply quietly.
-            await self._save_partial()
+            await self._save_partial(self._usage(spent))
         except Exception as exc:  # noqa: BLE001 - provider failures are reported in-stream
-            text = self._text_so_far()
-            if text or self.parts:
-                await save_assistant(self.chat_id, text, "", self.parts, self.model_id)
-                self.saved = True
             self._emit({"type": "error", **error_event(exc, getattr(self.llm, "model", None))})
+            # What arrived is kept, and goes out as the saved message: the page then knows it
+            # by its real id (to star it, to try again).
+            await self._finish(self._text_so_far(), self._settled_parts(), self._usage(spent))
         finally:
             spent.__exit__(None, None, None)
             await registry.aclose()  # the turn's browser tab, its hold on the desktop
             self._end()
 
-    async def _save_partial(self) -> None:
+    async def _save_partial(self, spent: dict[str, Any] | None = None) -> None:
         if self.saved:
             return
-        self.saved = True
-        text = self._text_so_far()
-        if not text and not self.parts:
-            self._emit({"type": "stopped"})
-            return
-        parts = [
+        await asyncio.shield(self._finish(self._text_so_far(), self._settled_parts(), spent))
+
+    def _settled_parts(self) -> list[dict[str, Any]]:
+        """The parts of a reply cut short: an approval nobody answered counts as refused."""
+        return [
             {**p, "resolution": "denied"} if p["kind"] == "permission" and p.get("resolution") == "pending" else p
             for p in self.parts
         ]
-        saved = await asyncio.shield(save_assistant(self.chat_id, text, "", parts, self.model_id))
-        self._emit({"type": "done", "message": saved.model_dump()})
 
     def _end(self) -> None:
         self.ended = True
@@ -1291,7 +1363,19 @@ class ChatTurn:
             queue.put_nowait(None)
         self.listeners.add(queue)
         try:
-            while (item := await queue.get()) is not None:
+            item = await queue.get()
+            while item is not None:
+                # Whatever piled up while the last piece was on its way goes out together.
+                following: dict[str, Any] | None = None
+                waiting = False
+                while not queue.empty():
+                    following = queue.get_nowait()
+                    waiting = True
+                    if following is None or not _joins(item, following):
+                        break
+                    item = {"type": item["type"], "text": item["text"] + following["text"]}
+                    waiting = False
                 yield sse(item)
+                item = following if waiting else await queue.get()
         finally:
             self.listeners.discard(queue)

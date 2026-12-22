@@ -18,6 +18,7 @@ from rafiq_agent.api.chats import router as chats_router
 from rafiq_agent.api.designs import router as designs_router
 from rafiq_agent.api.files import raw_router as files_raw_router
 from rafiq_agent.api.files import router as files_router
+from rafiq_agent.api.home import router as home_router
 from rafiq_agent.api.insights import router as insights_router
 from rafiq_agent.api.integrations import router as integrations_router
 from rafiq_agent.api.memory import router as memory_router
@@ -210,6 +211,7 @@ app.include_router(attachments_router)
 app.include_router(integrations_router)
 app.include_router(files_router)
 app.include_router(files_raw_router)
+app.include_router(home_router)
 app.include_router(notes_router)
 app.include_router(notes_raw_router)
 app.include_router(designs_router)

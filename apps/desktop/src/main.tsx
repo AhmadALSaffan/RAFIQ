@@ -14,16 +14,18 @@ import { adoptInstallerLanguage } from "./lib/firstLanguage";
 // the i18n module reads it once, when it loads, so everything else loads after.
 async function boot(): Promise<void> {
   await adoptInstallerLanguage();
-  const [{ StrictMode }, { createRoot }, { HashRouter }, { App }, { installExternalLinkHandler }, { installTextSize }, { applyDocumentLocale }] =
-    await Promise.all([
-      import("react"),
-      import("react-dom/client"),
-      import("react-router-dom"),
-      import("./App"),
-      import("./lib/links"),
-      import("./lib/textSize"),
-      import("./i18n"),
-    ]);
+  const [{ applyDocumentLocale, loadLanguage }, { StrictMode }, { createRoot }, { HashRouter }] = await Promise.all([
+    import("./i18n"),
+    import("react"),
+    import("react-dom/client"),
+    import("react-router-dom"),
+  ]);
+  await loadLanguage();
+  const [{ App }, { installExternalLinkHandler }, { installTextSize }] = await Promise.all([
+    import("./App"),
+    import("./lib/links"),
+    import("./lib/textSize"),
+  ]);
 
   applyDocumentLocale();
   installExternalLinkHandler();

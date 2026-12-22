@@ -46,6 +46,11 @@ export async function getDesign(id: string): Promise<Design> {
   return request<Design>(`/designs/${id}`);
 }
 
+/** Only the page a design opens on, for its card in the list. */
+export async function getDesignPreview(id: string): Promise<string | null> {
+  return (await request<{ html: string | null }>(`/designs/${id}/preview`)).html;
+}
+
 /** The board as one HTML file, in the design's folder (or Documents/Rafiq/designs). */
 export async function saveDesignBoard(id: string, html: string): Promise<{ path: string }> {
   return request<{ path: string }>(`/designs/${id}/board`, { method: "POST", body: JSON.stringify({ html }) });

@@ -1,226 +1,217 @@
 /**
- * The creative hub: designs, motion and notes behind one door in the rail. Three big
- * choices, each with what it's for, how many you have, and a button to open it or start
- * a new one — then what was made last, across the three.
+ * The creative hub: four tall doors — sites, apps, videos, notes. The one you're at opens with
+ * its last work, a way to start a new one and the whole list; the others stay a name and the
+ * person who does it. The last one opened is open when you come back.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
-import { listDesigns, listMotionProjects, notesTree, type MotionProjectSummary, type NoteEntry } from "../lib/api";
-import type { DesignSummary } from "../lib/types";
+import type { MotionProjectSummary, NoteEntry } from "../lib/api";
+import { useCell } from "../lib/cached";
+import { designsCell, inWorkspace, motionCell, notesCell } from "../lib/lists";
 import { useCurrentWorkspaceId } from "../lib/workspace";
-import { listContainer, listItem } from "../lib/motion";
 import { timeAgo } from "../lib/time";
-import { Block, BracketLabel } from "../components/brand";
-import { BoardIcon, MovieIcon, NotebookIcon, PlusIcon, SparkIcon } from "../components/Icons";
-import { SkeletonRows } from "../components/easy/skeleton";
-import { Illustration, type Scene as IllustrationScene } from "../components/Illustration";
+import type { DesignSummary } from "../lib/types";
+import { LoadFailed } from "../components/ui";
+import { BoardIcon, GlobeIcon, MovieIcon, NotebookIcon, PlusIcon } from "../components/Icons";
+import { Illustration, type Scene } from "../components/Illustration";
+import { Skeleton } from "../components/easy/skeleton";
+import { DesignThumb } from "../features/design/DesignThumb";
+import { Tile } from "../features/home/Latest";
+import { lengthOf } from "../features/home/makes";
+import { ReelFace } from "../features/motion/ReelFace";
 import { t } from "../i18n";
 
-type Made = { kind: "design" | "motion" | "note"; title: string; at: string; to: string };
+type DoorId = "sites" | "apps" | "video" | "notes";
+interface Work {
+  key: string;
+  to: string;
+  name: string;
+  sub: string;
+  pic: ReactNode;
+}
+interface Door {
+  id: DoorId;
+  title: string;
+  text: string;
+  Icon: typeof GlobeIcon;
+  person: Scene;
+  /** Undefined until its list is here. */
+  works: Work[] | undefined;
+  count: number;
+  all: string;
+  create: string;
+  newLabel: string;
+}
+
+const SHOWN = 3;
+/** Resting on a door this long opens it: passing over one doesn't. */
+const REST_MS = 130;
+let lastOpen: DoorId | null = null;
 
 /** A note's mtime (seconds or milliseconds since 1970) as an ISO date for timeAgo. */
 function noteDate(mtime: number): string {
   return new Date(mtime > 1e12 ? mtime : mtime * 1000).toISOString();
 }
 
-const KIND_ICON = { design: SparkIcon, motion: MovieIcon, note: NotebookIcon } as const;
-
-interface Choice {
-  id: "designs" | "apps" | "motion" | "notes";
-  title: string;
-  text: string;
-  Icon: typeof SparkIcon;
-  scene: IllustrationScene;
-  count: string | null;
-  open: string;
-  create: string;
-  newLabel: string;
-  openLabel: string;
-}
+const designWork = (d: DesignSummary): Work => ({ key: d.id, to: `/designs/${d.id}`, name: d.title, sub: timeAgo(d.updated_at), pic: <DesignThumb design={d} className="tile-pic" /> });
+const videoWork = (p: MotionProjectSummary): Work => ({
+  key: p.id,
+  to: `/motion/${p.id}`,
+  name: p.title,
+  sub: timeAgo(p.updated_at),
+  pic: (
+    <span className="tile-pic block">
+      <ReelFace id={p.id} width={p.width} height={p.height} />
+      <span className="tile-length num" dir="ltr">
+        {lengthOf(p.duration)}
+      </span>
+    </span>
+  ),
+});
+const noteWork = (n: NoteEntry): Work => ({
+  key: n.path,
+  to: `/notes?path=${encodeURIComponent(n.path)}`,
+  name: n.title || n.name,
+  sub: timeAgo(noteDate(n.mtime)),
+  pic: (
+    <span className="tile-pic block">
+      <span className="tile-said" dir="auto">
+        {n.excerpt || n.title || n.name}
+      </span>
+    </span>
+  ),
+});
 
 export function CreativePage() {
   const navigate = useNavigate();
   const workspaceId = useCurrentWorkspaceId();
-  const [designs, setDesigns] = useState<DesignSummary[] | null>(null);
-  const [projects, setProjects] = useState<MotionProjectSummary[] | null>(null);
-  const [notes, setNotes] = useState<NoteEntry[] | null>(null);
+  const [designsList, motionList, notesList] = [useCell(designsCell), useCell(motionCell), useCell(notesCell)];
+  const designs = useMemo(() => inWorkspace(designsList.data, workspaceId), [designsList.data, workspaceId]);
+  const videos = useMemo(() => inWorkspace(motionList.data, workspaceId), [motionList.data, workspaceId]);
+  const notes = useMemo(() => notesList.data?.items.filter((i) => i.kind === "note").sort((a, b) => b.mtime - a.mtime), [notesList.data]);
+  const failed = [designsList, motionList, notesList].filter((l) => l.error && !l.data);
 
-  useEffect(() => {
-    listDesigns(workspaceId).then(setDesigns).catch(() => setDesigns([]));
-    listMotionProjects(workspaceId).then(setProjects).catch(() => setProjects([]));
-    notesTree()
-      .then((tree) => setNotes(tree.items.filter((i) => i.kind === "note").sort((a, b) => b.mtime - a.mtime)))
-      .catch(() => setNotes([]));
-  }, [workspaceId]);
-
-  const recent = useMemo<Made[] | null>(() => {
-    if (designs === null || projects === null || notes === null) return null;
-    const all: Made[] = [
-      ...designs.map((d) => ({ kind: "design" as const, title: d.title, at: d.updated_at, to: `/designs/${d.id}` })),
-      ...projects.map((p) => ({ kind: "motion" as const, title: p.title, at: p.updated_at, to: `/motion/${p.id}` })),
-      ...notes.map((n) => ({ kind: "note" as const, title: n.title || n.name, at: noteDate(n.mtime), to: `/notes?path=${encodeURIComponent(n.path)}` })),
-    ];
-    return all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 6);
-  }, [designs, projects, notes]);
-
-  const sites = designs?.filter((d) => !d.board) ?? null;
-  const apps = designs?.filter((d) => d.board) ?? null;
-  const choices: Choice[] = [
+  const sites = designs?.filter((d) => !d.board);
+  const apps = designs?.filter((d) => d.board);
+  const doors: Door[] = [
     {
-      id: "designs",
-      title: t("التصاميم"),
+      id: "sites",
+      title: t("المواقع"),
       text: t("صمّم موقع أو صفحة هبوط أو لوحة تحكم، وشوفها قبل ما تبرمجها."),
-      Icon: SparkIcon,
-      scene: "designs",
-      count: sites === null ? null : t("{0} تصميم", { 0: sites.length }),
-      open: "/designs",
+      Icon: GlobeIcon,
+      person: "designs",
+      works: sites?.slice(0, SHOWN).map(designWork),
+      count: sites?.length ?? 0,
+      all: "/designs",
       create: "/designs?new=1",
-      openLabel: t("افتح التصاميم"),
       newLabel: t("تصميم جديد"),
     },
     {
       id: "apps",
-      title: t("تصميم تطبيقات"),
+      title: t("التطبيقات"),
       text: t("شاشات تطبيق موبايل على لوحة وحدة: الهوية أولاً، وكل شاشة بإطار جوال."),
       Icon: BoardIcon,
-      scene: "welcome",
-      count: apps === null ? null : t("{0} تطبيق", { 0: apps.length }),
-      open: "/designs?type=board",
+      person: "welcome",
+      works: apps?.slice(0, SHOWN).map(designWork),
+      count: apps?.length ?? 0,
+      all: "/designs?type=board",
       create: "/designs?type=board&new=1",
-      openLabel: t("افتح التطبيقات"),
       newLabel: t("تطبيق جديد"),
     },
     {
-      id: "motion",
-      title: t("موشن"),
+      id: "video",
+      title: t("الفيديو"),
       text: t("فيديوهات وموشن قرافك — 2D و 3D — بتحكي للموديل وهو بيبنيها."),
       Icon: MovieIcon,
-      scene: "motion",
-      count: projects === null ? null : t("{0} مشروع", { 0: projects.length }),
-      open: "/motion",
+      person: "motion",
+      works: videos?.slice(0, SHOWN).map(videoWork),
+      count: videos?.length ?? 0,
+      all: "/motion",
       create: "/motion?new=1",
-      openLabel: t("افتح الموشن"),
       newLabel: t("فيديو جديد"),
     },
     {
       id: "notes",
-      title: t("ملاحظات"),
+      title: t("الملاحظات"),
       text: t("اكتب أفكارك وملفاتك بـ Markdown، ورفيق بيساعدك ترتبها."),
       Icon: NotebookIcon,
-      scene: "work",
-      count: notes === null ? null : t("{0} ملاحظة", { 0: notes.length }),
-      open: "/notes",
+      person: "work",
+      works: notes?.slice(0, SHOWN).map(noteWork),
+      count: notes?.length ?? 0,
+      all: "/notes",
       create: "/notes?new=1",
-      openLabel: t("افتح الملاحظات"),
       newLabel: t("ملاحظة جديدة"),
     },
   ];
 
-  return (
-    <motion.div variants={listContainer} initial="hidden" animate="show" className="mx-auto flex min-h-[calc(100vh-44px)] max-w-6xl flex-col justify-center gap-3 px-5 py-8 lg:px-8">
-      {/* The headline, set big like Home's greeting. */}
-      <motion.div variants={listItem} className="px-2 pb-2">
-        <h1 className="text-[40px] font-extrabold leading-[1.15] lg:text-[52px]">
-          {t("المركز الإبداعي")}
-          <br />
-          <span style={{ color: "var(--color-ink-muted)" }}>{t("شو بدك تعمل؟")}</span>
-        </h1>
-      </motion.div>
+  const [open, setOpen] = useState<DoorId>(lastOpen ?? "sites");
+  // What's behind a door is drawn once it was opened, and stays drawn after.
+  const [opened, setOpened] = useState<ReadonlySet<DoorId>>(() => new Set([open]));
+  const rest = useRef(0);
+  useEffect(() => () => clearTimeout(rest.current), []);
+  function go(id: DoorId) {
+    clearTimeout(rest.current);
+    lastOpen = id;
+    setOpen(id);
+    setOpened((was) => (was.has(id) ? was : new Set(was).add(id)));
+  }
 
-      {/* The choices, side by side: pick where to go. */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {choices.map((c) => (
-          <motion.div
-            key={c.id}
-            variants={listItem}
-            whileHover={{ y: -3 }}
-            onClick={() => navigate(c.open)}
-            className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border p-5 transition-colors"
-            style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}
+  return (
+    <div className="doors-page">
+      <h1 className="sr-only">{t("المركز الإبداعي")}</h1>
+      {failed.length > 0 && <LoadFailed className="mb-2.5" text={t("في أشياء ما قدرت أحمّلها.")} error={failed[0].error} onRetry={() => failed.forEach((l) => void l.refresh())} />}
+      <div className="doors">
+        {doors.map((d, i) => (
+          <section
+            key={d.id}
+            className="door"
+            data-open={d.id === open}
+            style={{ ["--i" as string]: i }}
+            aria-label={d.title}
+            onPointerEnter={(e) => {
+              if (e.pointerType !== "mouse") return;
+              clearTimeout(rest.current);
+              rest.current = window.setTimeout(() => go(d.id), REST_MS);
+            }}
+            onPointerLeave={() => clearTimeout(rest.current)}
           >
-            <div className="flex items-start justify-between gap-3">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ background: "var(--color-accent)", color: "var(--color-accent-ink)" }}>
-                <c.Icon className="h-6 w-6" />
-              </span>
-              {c.count !== null && (
-                <span className="num rounded-full px-2.5 py-1 text-xs" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
-                  {c.count}
-                </span>
-              )}
+            <button type="button" className="door-shut" inert={d.id === open} aria-expanded={d.id === open} onClick={() => go(d.id)}>
+              <d.Icon />
+              {d.title}
+            </button>
+            <div className="door-person">
+              <Illustration scene={d.person} size={190} />
             </div>
-            <h2 className="mt-4 text-[26px] font-extrabold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
-              {c.title}
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-              {c.text}
-            </p>
-            <Illustration scene={c.scene} size={130} className="mx-auto my-4" />
-            <div className="mt-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigate(c.open);
-                }}
-                className="flex-1 rounded-full px-4 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
-                style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
-              >
-                {c.openLabel}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigate(c.create);
-                }}
-                className="flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--color-surface-2)]"
-                style={{ borderColor: "var(--color-border)" }}
-                title={c.newLabel}
-              >
-                <PlusIcon className="h-4 w-4" />
-                {c.newLabel}
-              </button>
+            <div className="door-full" inert={d.id !== open}>
+              <h2>{d.title}</h2>
+              <p>{d.text}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" className="tap tap-text tap-go" onClick={() => navigate(d.create)}>
+                  <PlusIcon className="h-4 w-4" />
+                  {d.newLabel}
+                </button>
+                {(d.count > 0 || !d.works) && (
+                  <button type="button" className="tap tap-text tap-field" onClick={() => navigate(d.all)}>
+                    {t("افتح الكل")}
+                    {d.count > 0 && <span className="num opacity-60">{d.count}</span>}
+                  </button>
+                )}
+              </div>
+              <ul className="door-works">
+                {!d.works
+                  ? !failed.length && [0, 1].map((n) => <Skeleton key={n} className="aspect-[16/10] !rounded-[14px]" />)
+                  : opened.has(d.id) &&
+                    d.works.map((w, n) => (
+                      <li key={w.key} className="home-tile" style={{ ["--i" as string]: n + 3 }}>
+                        <Tile open={() => navigate(w.to)} name={w.name} sub={w.sub} pic={w.pic} />
+                      </li>
+                    ))}
+              </ul>
             </div>
-          </motion.div>
+          </section>
         ))}
       </div>
-
-      {/* What was made last, across the three. */}
-      {(recent === null || recent.length > 0) && (
-        <motion.div variants={listItem}>
-          <Block className="p-5">
-            <BracketLabel>{t("آخر الشغل")}</BracketLabel>
-            {recent === null ? (
-              <SkeletonRows rows={3} height={41} className="mt-2" />
-            ) : (
-              <ul className="mt-2 grid grid-cols-1 gap-x-6 md:grid-cols-2">
-                {recent.map((m) => {
-                  const Icon = KIND_ICON[m.kind];
-                  return (
-                    <li key={`${m.kind}:${m.to}`}>
-                      <button
-                        onClick={() => navigate(m.to)}
-                        className="flex w-full items-center gap-3 border-b py-2.5 text-start text-sm hover:opacity-70"
-                        style={{ borderColor: "var(--color-border)" }}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
-                        <span className="min-w-0 flex-1 truncate" dir="auto">
-                          {m.title}
-                        </span>
-                        <span className="num shrink-0 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                          {timeAgo(m.at)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Block>
-        </motion.div>
-      )}
-    </motion.div>
+    </div>
   );
 }

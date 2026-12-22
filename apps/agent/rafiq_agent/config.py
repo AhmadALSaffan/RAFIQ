@@ -20,7 +20,8 @@ DATA_DIR = _data_dir()
 DB_PATH = DATA_DIR / "rafiq.db"
 DATABASE_URL = f"sqlite+aiosqlite:///{DB_PATH.as_posix()}"
 
-KEYRING_SERVICE = "rafiq-agent"
+# A dev agent on scratch data must set its own, or it shares the installed app's sign-ins.
+KEYRING_SERVICE = os.environ.get("RAFIQ_KEYRING_SERVICE", "rafiq-agent")
 
 # The Tauri sidecar passes this in; standalone dev runs generate one and print it
 # so no other local process can call an agent that has shell/desktop-control power.

@@ -15,6 +15,8 @@ Kinds (stable codes, shared with the UI's guides):
 - `local_server_down`: Ollama or LM Studio isn't running.
 - `cant_reach`: the provider can't be reached at all (offline, or blocked on the network).
 - `model_not_found`: the model's name isn't one the provider offers this account.
+- `cut_off`: the connection broke while the reply was being written.
+- `server_error`: the provider itself failed (a 5xx, overloaded).
 """
 
 from __future__ import annotations
@@ -92,6 +94,16 @@ _BAD_KEY = (
     "unauthenticated",
 )
 
+_CUT_OFF = (
+    "midstream",
+    "peer closed connection",
+    "incomplete chunked read",
+    "response ended prematurely",
+    "server disconnected",
+    "connection broken",
+)
+_SERVER = ("internalservererror", "internal server error", "serviceunavailable", "service unavailable", "bad gateway", "overloaded")
+
 
 def provider_of(model_or_provider: str | None) -> str | None:
     """'deepseek/deepseek-chat' or 'deepseek' → 'deepseek'."""
@@ -138,6 +150,8 @@ def classify(exc: BaseException | str, provider: str | None = None) -> str | Non
         return "bad_key"
     if "ratelimit" in name.lower() or status == 429 or "rate limit" in text or "too many requests" in text:
         return "rate_limited"
+    if any(s in text for s in _CUT_OFF):
+        return "cut_off"
     connection = (
         "connection" in name.lower()
         or "timeout" in name.lower()
@@ -152,6 +166,8 @@ def classify(exc: BaseException | str, provider: str | None = None) -> str | Non
         return "local_server_down" if provider in LOCAL_PROVIDERS else "cant_reach"
     if "notfound" in name.lower() or status == 404 or "model_not_found" in text or "does not exist" in text:
         return "model_not_found"
+    if (isinstance(status, int) and status >= 500) or any(s in text for s in _SERVER):
+        return "server_error"
     return None
 
 
@@ -167,6 +183,8 @@ def message_for(kind: str, provider: str | None = None) -> str:
         "local_server_down": tr("{0} مش شغّال على جهازك.", who),
         "cant_reach": tr("ما قدرت أوصل لـ {0}.", who),
         "model_not_found": tr("{0} ما عنده هالموديل، أو حسابك ما بيوصله.", who),
+        "cut_off": tr("انقطع الاتصال مع {0} بنص الرد. اللي وصل محفوظ.", who),
+        "server_error": tr("في مشكلة عند {0} هلأ، مش عندك. جرّب بعد شوي أو بدّل النموذج.", who),
         "chatgpt_usage_limit": tr("OpenAI وقّفت طلبات رفيق على خطة ChatGPT لهلق (حد الخطة أو الحد اللي حاطّه لرفيق). التفاصيل بإعدادات ChatGPT ← الاستخدام."),
         "chatgpt_not_eligible": tr("حساب ChatGPT هاد ما بيقدر يستخدم خطته بتطبيقات تانية (الخطة أو المنطقة)."),
         "chatgpt_signed_out": tr("تسجيل الدخول بـ ChatGPT انتهى — سجّل دخول من جديد من الإعدادات ← الحسابات المتصلة."),
@@ -191,7 +209,23 @@ def error_event(exc: BaseException, model: str | None = None) -> dict[str, str |
     """The fields an «error» event carries in a chat or task stream."""
     provider = provider_of(model) or provider_of(getattr(exc, "llm_provider", None))
     message, kind = explain(exc, provider)
-    return {"message": message, "kind": kind, "provider": provider_name(provider)}
+    raw = redact(str(exc)).strip()[:600]
+    if kind is None and raw and not _ours(exc):
+        # A library's own words: a plain sentence first, and the words behind «details».
+        message = tr("صار خطأ ما بعرفه من {0}.", provider_name(provider) or tr("المزوّد"))
+    return {
+        "message": message,
+        "kind": kind,
+        "provider": provider_name(provider),
+        "detail": raw if raw and raw != message else None,
+    }
+
+
+def _ours(exc: BaseException) -> bool:
+    """Raised by Rafiq itself, so its text is already meant for the user."""
+    from rafiq_agent.core.language import ARABIC
+
+    return type(exc).__module__.startswith("rafiq_agent") or bool(ARABIC.search(str(exc)))
 
 
 class GuidedError(Exception):

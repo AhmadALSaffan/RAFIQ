@@ -1,36 +1,42 @@
-import { useCallback, useEffect, useState } from "react";
+/**
+ * The videos: one box that starts one from its story, with the shape beside it and the rest
+ * in a menu, and under it every one made.
+ */
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AnimatePresence, motion } from "motion/react";
-import {
-  createMotionProject,
-  deleteMotionProject,
-  listModels,
-  listMotionProjects,
-  type MotionProject,
-  type MotionProjectSummary,
-  type NewMotionProject,
-} from "../lib/api";
-import type { LlmModel } from "../lib/types";
-import { easeOutExpo, listContainer, listItem, snappy } from "../lib/motion";
+import { createMotionProject, deleteMotionProject, type MotionProjectSummary, type NewMotionProject } from "../lib/api";
+import { useCell } from "../lib/cached";
+import { inWorkspace, modelsCell, motionCell } from "../lib/lists";
 import { timeAgo } from "../lib/time";
-import { fieldDir } from "../lib/bidi";
-import { Button, EmptyState } from "../components/ui";
-import { AlertIcon, PlusIcon, TrashIcon, XIcon } from "../components/Icons";
-import { useElementMenu, usePageMenu } from "../components/ContextMenu";
-import { PageHeader, RefreshButton } from "../components/Page";
-import { BracketLabel } from "../components/brand";
+import { notifyFailed } from "../lib/toast";
+import type { LlmModel } from "../lib/types";
 import { useWorkspaces } from "../lib/workspace";
+import { AskBox } from "../components/AskBox";
+import { useElementMenu, usePageMenu } from "../components/ContextMenu";
+import { MovieIcon, AdjustIcon } from "../components/Icons";
+import { Ideas } from "../components/Ideas";
+import { ModelMenu } from "../components/ModelMenu";
+import { ANY_CHAT, launchOrb } from "../components/Orb";
+import { PageTop } from "../components/PageTop";
+import { ActionMenu, type PlusItem } from "../components/PlusMenu";
+import { Segments } from "../components/Segments";
+import { SureButton } from "../components/SureButton";
+import { LoadFailed } from "../components/ui";
+import { Works } from "../components/Works";
+import { rememberModel, savedModel } from "../features/chat/constants";
+import { Tile } from "../features/home/Latest";
+import { ideasFor, lengthOf, nameOf, secondsIn } from "../features/home/makes";
 import { ReelFace } from "../features/motion/ReelFace";
-import { formatTime } from "../features/motion/pieces";
-
 import { t } from "../i18n";
-import { ConfirmMorph } from "../components/arc/confirm-morph/confirm-morph";
 
-const ASPECTS: { id: NewMotionProject["aspect"]; label: string }[] = [
-  { id: "9:16", label: t("ريل 9:16") },
-  { id: "1:1", label: t("مربع 1:1") },
-  { id: "4:5", label: t("بوست 4:5") },
-  { id: "16:9", label: t("عريض 16:9") },
+const NO_MODELS: LlmModel[] = [];
+
+const ASPECTS: { id: NewMotionProject["aspect"]; label: string; hint: string }[] = [
+  { id: "16:9", label: "16:9", hint: t("عريض 16:9") },
+  { id: "9:16", label: "9:16", hint: t("ريل 9:16") },
+  { id: "1:1", label: "1:1", hint: t("مربع 1:1") },
+  { id: "4:5", label: "4:5", hint: t("بوست 4:5") },
 ];
 
 const KITS = [
@@ -41,304 +47,202 @@ const KITS = [
   { id: "warm", label: t("دافئ") },
 ];
 
-function NewProjectDialog({ models, onClose, onCreated }: { models: LlmModel[]; onClose: () => void; onCreated: (p: MotionProject, prompt: string) => void }) {
-  const { currentId: workspaceId } = useWorkspaces();
-  const [title, setTitle] = useState("");
-  const [aspect, setAspect] = useState<NewMotionProject["aspect"]>("9:16");
-  const [fps, setFps] = useState(30);
-  const [duration, setDuration] = useState(12);
-  const [kit, setKit] = useState("");
-  const [modelId, setModelId] = useState(models[0]?.id ?? "");
-  const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+interface Draft {
+  text: string;
+  aspect: NewMotionProject["aspect"];
+  fps: number;
+  kit: string;
+  /** Its length in seconds; empty takes it from the words. */
+  length: string;
+}
+// What's written and picked stays while the app is open.
+let kept: Draft = { text: "", aspect: "16:9", fps: 30, kit: "", length: "" };
 
-  async function create() {
+export function MotionPage() {
+  const navigate = useNavigate();
+  const menu = useElementMenu();
+  const [params, setParams] = useSearchParams();
+  const { current: workspace, currentId: workspaceId } = useWorkspaces();
+  const list = useCell(motionCell);
+  const modelsList = useCell(modelsCell);
+  const [draft, setDraft] = useState(kept);
+  const [modelId, setModelId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const patch = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
+  useLayoutEffect(() => {
+    kept = draft;
+  }, [draft]);
+
+  const videos = useMemo(() => inWorkspace(list.data, workspaceId), [list.data, workspaceId]);
+  const usable = useMemo(() => (modelsList.data ?? NO_MODELS).filter((m) => m.verify_ok !== false), [modelsList.data]);
+  const model = [modelId, workspace?.model_id, savedModel()].map((id) => usable.find((m) => m.id === id)).find(Boolean) ?? usable[0];
+  const seconds = draft.length ? Math.min(7200, Math.max(1, Number(draft.length) || 1)) : secondsIn(draft.text);
+
+  // «New video» from the creative hub: the box is it.
+  const wantsNew = params.get("new") === "1";
+  useEffect(() => {
+    if (!wantsNew) return;
+    setParams({}, { replace: true });
+    box.current?.focus();
+  }, [wantsNew, setParams]);
+
+  usePageMenu(() => [
+    { id: "empty", label: t("ابدأ مشروع فاضي"), onSelect: () => void start(""), disabled: !model },
+    { id: "refresh", label: t("حدّث القائمة"), onSelect: () => void list.refresh() },
+  ]);
+
+  async function start(words: string) {
+    if (!model || busy) return;
     setBusy(true);
-    setError(null);
     try {
-      const project = await createMotionProject({
-        model_id: modelId,
-        title: title.trim() || undefined,
-        aspect,
-        fps,
-        duration,
-        brand: kit || null,
-        workspace_id: workspaceId,
-      });
-      onCreated(project, prompt.trim());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const project = await createMotionProject({ model_id: model.id, title: words ? nameOf(words) : undefined, aspect: draft.aspect, fps: draft.fps, duration: seconds, brand: draft.kit || null, workspace_id: workspaceId });
+      if (words)
+        try {
+          sessionStorage.setItem(`rafiq-motion-kickoff:${project.id}`, words);
+        } catch {
+          // the words just won't be sent for you
+        }
+      rememberModel(model.id);
+      void motionCell.refresh({ anew: true }).catch(() => undefined);
+      if (words) launchOrb(sendButton.current, ANY_CHAT);
+      kept = { ...draft, text: words ? "" : draft.text, length: "" };
+      navigate(`/motion/${project.id}`);
+    } catch (e) {
+      notifyFailed(t("ما قدرت أبدأ"), e);
       setBusy(false);
     }
   }
 
-  const chip = (on: boolean) => ({
-    borderColor: on ? "var(--color-inverse)" : "var(--color-border)",
-    background: on ? "var(--color-inverse)" : "transparent",
-    color: on ? "var(--color-on-inverse)" : "var(--color-ink)",
-  });
-
-  return (
-    <motion.div className="fixed inset-0 z-50 flex items-center justify-center p-6" style={{ background: "rgba(0,0,0,.45)" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.25, ease: easeOutExpo }}
-        className="flex w-full max-w-lg flex-col gap-4 rounded-3xl p-6 shadow-2xl"
-        style={{ background: "var(--color-surface)" }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label={t("مشروع موشن جديد")}
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-extrabold">{t("مشروع موشن جديد")}</h2>
-          <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]">
-            <XIcon className="h-4 w-4" />
-          </button>
-        </div>
-        <label className="flex flex-col gap-1.5">
-          <BracketLabel>{t("الاسم")}</BracketLabel>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} dir={fieldDir(title)} placeholder={t("مثلاً: ريل إطلاق القهوة")} className="rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }} />
-        </label>
-        <div className="flex flex-col gap-1.5">
-          <BracketLabel>{t("النسبة")}</BracketLabel>
-          <div className="flex flex-wrap gap-1.5">
-            {ASPECTS.map((a) => (
-              <button key={a.id} onClick={() => setAspect(a.id)} className="rounded-full border px-3 py-1.5 text-xs" style={chip(aspect === a.id)}>
-                {a.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <BracketLabel>fps</BracketLabel>
-            <div className="flex gap-1.5">
-              {[24, 30, 60].map((n) => (
-                <button key={n} onClick={() => setFps(n)} className="num rounded-full border px-3 py-1.5 text-xs" style={chip(fps === n)}>
-                  {n}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className="flex flex-col gap-1.5">
-            <BracketLabel>{t("المدة (ثواني)")}</BracketLabel>
-            <input type="number" min={1} max={7200} value={duration} onChange={(e) => setDuration(Math.max(1, Number(e.target.value) || 1))} className="num rounded-xl border px-3 py-1.5 text-sm outline-none" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }} dir="ltr" />
-          </label>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <BracketLabel>{t("الهوية")}</BracketLabel>
-          <div className="flex flex-wrap gap-1.5">
-            {KITS.map((k) => (
-              <button key={k.id} onClick={() => setKit(k.id)} className="rounded-full border px-3 py-1.5 text-xs" style={chip(kit === k.id)}>
-                {k.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="flex flex-col gap-1.5">
-          <BracketLabel>{t("النموذج")}</BracketLabel>
-          <select value={modelId} onChange={(e) => setModelId(e.target.value)} className="rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }}>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <BracketLabel>{t("شو بدك تعمل؟ (اختياري)")}</BracketLabel>
-          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} dir={fieldDir(prompt)} rows={3} placeholder={t("مثلاً: ريل 12 ثانية لقهوة مختصة، سعر 25 ريال، وزر «اطلب اليوم» بالآخر")} className="resize-none rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }} />
-        </label>
-        {error && (
-          <p className="text-sm" style={{ color: "var(--color-danger)" }}>
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            {t("إلغاء")}
-          </Button>
-          <Button variant="accent" onClick={() => void create()} disabled={busy || !modelId}>
-            {t("ابدأ")}
-          </Button>
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-export function MotionPage() {
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const [projects, setProjects] = useState<MotionProjectSummary[]>([]);
-  const [models, setModels] = useState<LlmModel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [dialog, setDialog] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { currentId: workspaceId } = useWorkspaces();
-  const menu = useElementMenu();
-
-  useEffect(() => {
-    if (params.get("new") !== "1") return;
-    setDialog(true);
-    setParams((p) => {
-      p.delete("new");
-      return p;
-    }, { replace: true });
-  }, [params, setParams]);
-
-  const load = useCallback(async () => {
-    setRefreshing(true);
+  async function remove(video: MotionProjectSummary) {
+    motionCell.set((now) => (now ?? []).filter((p) => p.id !== video.id));
     try {
-      setProjects(await listMotionProjects(workspaceId));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("ما قدرت أجيب المشاريع"));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+      await deleteMotionProject(video.id);
+    } catch (e) {
+      notifyFailed(t("ما قدرت أحذف"), e);
+      void list.refresh();
     }
-  }, [workspaceId]);
-
-  useEffect(() => {
-    listModels().then(setModels).catch(() => setModels([]));
-    void load();
-  }, [load]);
-
-  const usable = models.filter((m) => m.verify_ok !== false);
-
-  usePageMenu(() => [
-    { id: "new", label: t("مشروع موشن جديد"), onSelect: () => setDialog(true), disabled: !usable.length },
-    { id: "refresh", label: t("حدّث القائمة"), onSelect: () => void load() },
-  ]);
-
-  async function remove(id: string) {
-    setProjects((prev) => prev.filter((p) => p.id !== id));
-    await deleteMotionProject(id).catch(() => undefined);
   }
 
+  const options: PlusItem[] = [
+    ...KITS.map((k, i) => ({ id: `kit-${k.id}`, label: k.label, on: draft.kit === k.id, after: i ? undefined : t("الهوية"), stay: true, run: () => patch({ kit: k.id }) })),
+    ...[24, 30, 60].map((n, i) => ({ id: `fps-${n}`, label: t("{0} إطار بالثانية", { 0: n }), on: draft.fps === n, after: i ? undefined : t("النعومة"), stay: true, run: () => patch({ fps: n }) })),
+  ];
+  const ideas = ideasFor("video");
+  const ask = t("احكي القصة: شو بيصير، وكم مدته؟");
+
   return (
-    <div className="mx-auto max-w-6xl px-6 py-8">
-      <PageHeader
-        title={t("موشن")}
-        scene="motion"
-        description={t("فيديوهات وموشن قرافك بالشات: الموديل بيكتب المشهد، والإنجن بيرسمه ويفحصه ويصدّره على كرت الشاشة. بتعدّل بالشات أو بالـ timeline، وكل تعديل نسخة.")}
-        actions={
+    <div className="home home-slim">
+      <PageTop title={t("الفيديو.")} line={t("إنت احكي القصة، والباقي علينا")} person="motion" writing={draft.text.trim().length > 0} />
+
+      <AskBox
+        ref={box}
+        className="home-box"
+        value={draft.text}
+        onChange={(text) => patch({ text })}
+        label={ask}
+        placeholder={ask}
+        rows={2}
+        autoFocus
+        onSend={() => void start(draft.text.trim())}
+        sendLabel={t("ابدأ")}
+        sendTitle={model ? t("ابدأ") : t("أضف نموذج شغّال أولاً")}
+        canSend={Boolean(model) && !busy}
+        sendRef={sendButton}
+        tools={
           <>
-            <RefreshButton spinning={refreshing} onClick={() => void load()} />
-            <Button variant="accent" onClick={() => setDialog(true)} disabled={!usable.length}>
-              <PlusIcon className="h-4 w-4" />
-              {t("مشروع جديد")}
-            </Button>
+            <ModelMenu models={usable} value={model?.id ?? ""} onChange={setModelId} empty={t("أضف نموذج شغّال أولاً")} />
+            <ActionMenu
+              title={t("خيارات الفيديو")}
+              className="tap tap-text"
+              items={options}
+              trigger={
+                <>
+                  <AdjustIcon className="h-4 w-4" />
+                  <span className="num" dir="ltr">
+                    {lengthOf(seconds)} · {draft.fps}fps
+                  </span>
+                </>
+              }
+            >
+              {(run) => (
+                <>
+                  <p className="menu-head">{t("المدة (ثواني)")}</p>
+                  <div className="px-2 pb-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={7200}
+                      value={draft.length}
+                      onChange={(e) => patch({ length: e.currentTarget.value })}
+                      onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}
+                      placeholder={t("من كلامك")}
+                      aria-label={t("المدة (ثواني)")}
+                      className="input num h-8 w-full"
+                      dir="auto"
+                    />
+                  </div>
+                  <div className="menu-line" />
+                  <button type="button" role="menuitem" className="menu-row outline-none" onClick={run(() => void start(""))} disabled={!model}>
+                    {t("ابدأ مشروع فاضي")}
+                  </button>
+                </>
+              )}
+            </ActionMenu>
+            <div className="home-choices">
+              <Segments label={t("النسبة")} value={draft.aspect} onChange={(aspect) => patch({ aspect })} options={ASPECTS} />
+            </div>
           </>
         }
       />
+      {modelsList.error && !modelsList.data && <LoadFailed className="mt-4" text={t("ما قدرت أحمّل النماذج.")} error={modelsList.error} onRetry={() => void modelsList.refresh()} />}
 
-      {!usable.length && !loading && (
-        <p className="mb-4 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm" style={{ background: "var(--color-surface)", color: "var(--color-ink-muted)" }}>
-          <AlertIcon className="h-4 w-4 shrink-0" />
-          {t("أضف نموذج شغّال أولاً من صفحة النماذج.")}
-        </p>
-      )}
-      {error && (
-        <p className="mb-4 rounded-2xl border px-4 py-3 text-sm" style={{ borderColor: "var(--color-danger)", color: "var(--color-danger)" }}>
-          {error}
-        </p>
-      )}
-
-      {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="shimmer h-64 rounded-2xl" />
-          ))}
-        </div>
-      ) : projects.length === 0 ? (
-        <EmptyState
-          scene="motion"
-          text={t("ما في مشاريع موشن بعد. ابدأ مشروع جديد واحكي للموديل شو بدك — ريل، إنترو، شرح، أو عدّل فيديو عندك.")}
-          action={usable.length ? <Button onClick={() => setDialog(true)}>{t("مشروع جديد")}</Button> : undefined}
-        />
-      ) : (
-        <motion.div variants={listContainer} initial="hidden" animate="show" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <AnimatePresence initial={false}>
-            {projects.map((p) => (
-              <motion.div
-                key={p.id}
-                variants={listItem}
-                exit="exit"
-                layout="position"
-                whileHover={{ y: -3 }}
-                transition={snappy}
-                className="group relative flex cursor-pointer flex-col gap-3 rounded-2xl p-3"
-                style={{ background: "var(--color-surface)" }}
-                onClick={() => navigate(`/motion/${p.id}`)}
-                onContextMenu={menu(() => [
-                  { id: "open", label: t("افتح المشروع"), onSelect: () => navigate(`/motion/${p.id}`) },
-                  { id: "delete", label: t("احذف المشروع"), onSelect: () => void remove(p.id), danger: true },
-                ])}
-              >
-                <div className="relative h-48 overflow-hidden rounded-xl" style={{ background: "var(--color-surface-2)" }}>
-                  <ReelFace id={p.id} width={p.width} height={p.height} duration={p.duration} />
-                </div>
-                <div className="flex items-start justify-between gap-2 px-1">
-                  <div className="min-w-0">
-                    <p className="truncate text-[15px] font-bold" style={{ fontFamily: "var(--font-display)" }} dir="auto">
-                      {p.title}
-                    </p>
-                    <p className="num mt-0.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                      {/* isolated left to right, or the RTL line flips 1920×1080 into 1080×1920 */}
-                      <span dir="ltr">
-                        {p.width}×{p.height} · {p.fps}fps · {formatTime(p.duration, false)} · v{p.version}
-                      </span>
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[11px]" style={{ color: p.last_render?.status === "done" ? "var(--color-success)" : "var(--color-ink-muted)" }}>
-                    {p.last_render?.status === "done" ? t("مصدَّر") : timeAgo(p.updated_at)}
+      <section className="mt-8">
+        <Works
+          title={t("فيديوهاتك")}
+          items={videos}
+          error={list.error}
+          failed={t("ما قدرت أجيب المشاريع")}
+          retry={() => void list.refresh()}
+          onMenu={(video) =>
+            menu(() => [
+                { id: "open", label: t("افتح المشروع"), onSelect: () => navigate(`/motion/${video.id}`) },
+                { id: "delete", label: t("احذف المشروع"), onSelect: () => void remove(video), danger: true },
+              ])
+          }
+          empty={
+            <Ideas
+              ideas={ideas}
+              Icon={MovieIcon}
+              onPick={(i) => {
+                patch({ text: `${ideas[i]} ` });
+                box.current?.focus();
+              }}
+            />
+          }
+        >
+          {(video) => (
+            <>
+              <Tile
+                open={() => navigate(`/motion/${video.id}`)}
+                name={video.title}
+                hint={`${video.width}×${video.height} · ${video.fps}fps · v${video.version}`}
+                sub={[video.last_render?.status === "done" && t("مصدَّر"), timeAgo(video.updated_at)].filter(Boolean).join(" · ")}
+                pic={
+                  <span className="tile-pic block">
+                    <ReelFace id={video.id} width={video.width} height={video.height} />
+                    <span className="tile-length num" dir="ltr">
+                      {lengthOf(video.duration)}
+                    </span>
                   </span>
-                </div>
-                {/* the press asks, a second press deletes; the card leaves once it says so */}
-                <div
-                  role="presentation"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  className="absolute end-5 top-5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
-                >
-                  <ConfirmMorph
-                    label={t("احذف")}
-                    icon={<TrashIcon className="h-3.5 w-3.5" />}
-                    prompt={t("نحذف المشروع؟")}
-                    onConfirm={() => deleteMotionProject(p.id)}
-                    onStateChange={(state) => state === "done" && setTimeout(() => setProjects((prev) => prev.filter((x) => x.id !== p.id)), 900)}
-                  />
-                </div>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
-      )}
-
-      <AnimatePresence>
-        {dialog && (
-          <NewProjectDialog
-            models={usable}
-            onClose={() => setDialog(false)}
-            onCreated={(project, prompt) => {
-              if (prompt) {
-                try {
-                  sessionStorage.setItem(`rafiq-motion-kickoff:${project.id}`, prompt);
-                } catch {
-                  /* the prompt just won't be sent for you */
                 }
-              }
-              navigate(`/motion/${project.id}`);
-            }}
-          />
-        )}
-      </AnimatePresence>
+              />
+              <SureButton label={t("احذف المشروع")} onSure={() => void remove(video)} className="tap tap-m tile-act" />
+            </>
+          )}
+        </Works>
+      </section>
     </div>
   );
 }

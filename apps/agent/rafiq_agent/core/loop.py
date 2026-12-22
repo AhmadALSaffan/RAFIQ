@@ -1,6 +1,7 @@
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from rafiq_agent.core.context import STEP_BUDGET, compact_steps, fit, message_tokens, reply_room
@@ -26,6 +27,10 @@ class LoopCallbacks:
     on_turn_text: Callable[[str], Awaitable[None]] = _noop
     on_tool_call: Callable[[str, str, str, dict[str, Any]], Awaitable[None]] = _noop
     on_tool_result: Callable[[str, str, bool, str], Awaitable[None]] = _noop
+    # A call the model is still writing: the tool, and the file it's for once known.
+    on_preparing: Callable[[str, str | None], Awaitable[None]] = _noop
+    # A file the step left behind, told right before its result.
+    on_file: Callable[[str, Path], Awaitable[None]] = _noop
     # A final answer `check_reply` refused: take its text back off the screen.
     on_redo: Callable[[str], Awaitable[None]] = _noop
     # Asked before every model call; False ends the run ("capped"). See usage.SpendCap.
@@ -138,6 +143,8 @@ async def _run(
                 await cb.on_reasoning_delta(event.reasoning_delta)
             if event.tool_calls:
                 tool_calls = event.tool_calls
+            if (preparing := getattr(event, "preparing", None)) is not None:
+                await cb.on_preparing(*preparing)
             if event.truncated:
                 truncated = True
 
@@ -215,6 +222,8 @@ async def _run(
                 result = await tool.run(args)
                 ok, output = result.ok, result.output
                 shown = result.images or []
+                if ok and result.file is not None:
+                    await cb.on_file(tc.id, result.file)
 
             await cb.on_tool_result(tc.id, tc.name, ok, output)
             tool_message: dict[str, Any] = {"role": "tool", "tool_call_id": tc.id, "content": output}

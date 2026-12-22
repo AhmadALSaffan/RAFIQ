@@ -13,12 +13,14 @@ out of the folder; absolute ones are only ever Markdown or text files.
 
 import base64
 import difflib
+import os
 import re
 import secrets
 import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISDIR
 
 from rafiq_agent.core.search import fold
 from rafiq_agent.core.workspace import workspace_root
@@ -155,26 +157,50 @@ class Entry:
     excerpt: str = ""
 
 
+# The title and first line of each note as last read, by its path; good while the file's time
+# and size stay the same. The list is asked for after every save, so it can't read every note.
+_heads: dict[str, tuple[int, int, str, str]] = {}
+
+
+def _head(path: Path, stat: os.stat_result) -> tuple[str, str]:
+    key = str(path)
+    known = _heads.get(key)
+    if known and known[:2] == (stat.st_mtime_ns, stat.st_size):
+        return known[2], known[3]
+    try:
+        with path.open(encoding="utf-8", errors="replace") as file:
+            text = file.read(4000)
+    except OSError:
+        return path.stem, ""
+    title = title_of(text, path.stem)
+    excerpt = excerpt_of(text, title)
+    if len(_heads) > MAX_NOTES * 2:
+        _heads.clear()
+    _heads[key] = (stat.st_mtime_ns, stat.st_size, title, excerpt)
+    return title, excerpt
+
+
 def tree(root: Path) -> list[Entry]:
     """Every folder and note under the notes folder (not assets or the trash)."""
+    found: list[Path] = []
+    for folder, dirs, files in os.walk(root):
+        # The pictures, the trash and hidden folders aren't walked at all.
+        dirs[:] = [d for d in dirs if not _skip(Path(d))]
+        base = Path(folder)
+        found += [base / d for d in dirs]
+        found += [base / f for f in files if not _skip(Path(f)) and Path(f).suffix.lower() in NOTE_SUFFIXES]
     out: list[Entry] = []
-    for path in sorted(root.rglob("*")):
+    for path in sorted(found):
         rel = path.relative_to(root)
-        if _skip(rel):
-            continue
         try:
             stat = path.stat()
         except OSError:
             continue
-        if path.is_dir():
+        if S_ISDIR(stat.st_mode):
             out.append(Entry(rel.as_posix(), path.name, "dir", stat.st_mtime, 0, path.name))
-        elif path.suffix.lower() in NOTE_SUFFIXES:
-            try:
-                head = path.read_text(encoding="utf-8", errors="replace")[:4000]
-            except OSError:
-                head = ""
-            title = title_of(head, path.stem)
-            out.append(Entry(rel.as_posix(), path.name, "note", stat.st_mtime, stat.st_size, title, excerpt_of(head, title)))
+        else:
+            title, excerpt = _head(path, stat)
+            out.append(Entry(rel.as_posix(), path.name, "note", stat.st_mtime, stat.st_size, title, excerpt))
         if len(out) >= MAX_NOTES:
             break
     return out

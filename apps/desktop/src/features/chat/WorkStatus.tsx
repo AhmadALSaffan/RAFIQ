@@ -5,16 +5,15 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { ShimmerText, TextSwap } from "../../components/LiveText";
-import { WorkOrb } from "../../components/Orb";
-import { NumberFlow } from "../../components/MotionKit";
-import { BoltIcon, CheckCircleIcon, FileIcon, GlobeIcon, PencilIcon, ShieldIcon, TasksIcon, TerminalIcon, WandIcon } from "../../components/Icons";
+import { Orb } from "../../components/Orb";
 import { t } from "../../i18n";
 import { toolLabel } from "../../lib/tools";
 import type { ChatPart } from "../../lib/types";
+import { SILENT_TOOLS, type Making } from "./draft";
+import { isCard } from "./work";
 
-const THINKING = [
+export const THINKING = [
   t("عم يفكّر…"),
   t("عم يحلّل طلبك…"),
   t("عم يرتّب أفكاره…"),
@@ -102,88 +101,49 @@ export function doing(tool: string, args: Record<string, unknown>): string {
   }
 }
 
-type Phase = "read" | "write" | "run" | "web" | "design" | "issue" | "tool";
-
-/** What kind of work a tool is, for the icon beside the status. */
-export function phaseOf(tool: string): Phase {
-  if (/^(filesystem_(read|list)|excel_read|image_view|notes_list|note_read)$/.test(tool)) return "read";
-  if (/^(filesystem_(write|edit|delete)|word_write|slides_write|excel_write|note_(create|edit))$/.test(tool)) return "write";
-  if (tool === "shell_run") return "run";
-  if (tool.startsWith("web_") || tool.startsWith("browser_")) return "web";
-  if (tool.startsWith("design_") || tool.startsWith("motion_")) return "design";
-  if (tool.startsWith("issue_") || tool.startsWith("schedule_") || tool === "wait_for_tasks") return "issue";
-  return "tool";
+export interface Status {
+  kind: "tool" | "permission" | "writing" | "thinking";
+  text?: string;
+  /** What it's making is a card of its own on screen. */
+  file?: boolean;
 }
 
-const PHASE_ICON = { read: FileIcon, write: PencilIcon, run: TerminalIcon, web: GlobeIcon, design: WandIcon, issue: TasksIcon, tool: BoltIcon };
-
 /** The line for the latest state of a reply in progress. */
-export function statusOf(parts: ChatPart[]): { kind: "tool" | "permission" | "writing" | "thinking"; text?: string; phase?: Phase } {
-  const pending = parts.find((p) => p.kind === "permission" && p.resolution === "pending");
-  if (pending) return { kind: "permission", text: t("ناطر موافقتك…") };
-  const running = [...parts].reverse().find((p) => p.kind === "tool" && p.ok === undefined);
-  if (running && running.kind === "tool") return { kind: "tool", text: doing(running.tool, running.args ?? {}), phase: phaseOf(running.tool) };
+export function statusOf(parts: ChatPart[], coming: Making[] = []): Status {
+  if (parts.some((p) => p.kind === "permission" && p.resolution === "pending")) return { kind: "permission", text: t("ناطر موافقتك…") };
+  const running = parts.findLast((p) => p.kind === "tool" && p.ok === undefined);
+  if (running?.kind === "tool") return { kind: "tool", text: doing(running.tool, running.args ?? {}), file: isCard(running.tool, String(running.args?.path ?? ""), running.loose) };
+  const making = coming[coming.length - 1];
+  if (making && !SILENT_TOOLS.has(making.tool)) {
+    if (making.path) return { kind: "tool", text: doing(making.tool, { path: making.path }), file: isCard(making.tool, making.path, making.loose) };
+    return { kind: "tool", text: t("عم يجهّز «{0}»…", { 0: toolLabel(making.tool) }) };
+  }
   if (parts[parts.length - 1]?.kind === "text") return { kind: "writing", text: t("عم يكتب الرد…") };
   return { kind: "thinking" };
 }
 
-function useNow(every: number): number {
+/** The same line on its own, for work that isn't a chat reply (a task's page). */
+export function WorkStatus({ since }: { /** When the work began (ms). */ since?: number }) {
+  const opened = useRef(Date.now());
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), every);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [every]);
-  return now;
-}
-
-export function WorkStatus({ parts }: { parts: ChatPart[] }) {
-  const started = useRef(Date.now());
-  const now = useNow(1000);
-  const seconds = Math.max(0, Math.floor((now - started.current) / 1000));
-  const status = statusOf(parts);
-  const text = status.text ?? THINKING[Math.floor(seconds / 3) % THINKING.length];
-  const steps = parts.filter((p) => p.kind === "tool" && p.ok !== undefined).length;
-  // The icon follows the kind of work, so a glance says reading / writing / running.
-  const icon = status.kind === "permission" ? "permission" : status.phase ?? "orb";
-  const Icon = icon === "permission" ? ShieldIcon : icon === "orb" ? null : PHASE_ICON[icon];
-  const elapsed = seconds < 60 ? t("{0} ث", { 0: seconds }) : t("{0} د {1} ث", { 0: Math.floor(seconds / 60), 1: seconds % 60 });
-
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - (since ?? opened.current)) / 1000));
+  const text = THINKING[Math.floor(seconds / 5) % THINKING.length];
   return (
-    <div
-      className="flex max-w-full items-center gap-2 self-start rounded-full py-1.5 pe-3 ps-2.5 text-[13px]"
-      // contain: paint — the orb's glow would otherwise count toward the chat's scroll
-      // height, and following the bottom would chase it every turn.
-      style={{ background: "var(--color-surface)", color: "var(--color-ink-muted)", contain: "paint" }}
-      role="status"
-      aria-live="polite"
-    >
-      <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.span
-            key={icon}
-            className="flex"
-            initial={{ opacity: 0, scale: 0.4, rotate: -30 }}
-            animate={{ opacity: 1, scale: 1, rotate: 0 }}
-            exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.12 } }}
-            transition={{ type: "spring", visualDuration: 0.35, bounce: 0.35 }}
-            style={{ color: icon === "permission" ? "var(--color-pending)" : "var(--color-accent)" }}
-          >
-            {Icon ? <Icon className="h-4 w-4" /> : <WorkOrb size={16} />}
-          </motion.span>
-        </AnimatePresence>
+    <div className="work-line">
+      <span className="sr-only" role="status">
+        {THINKING[0]}
+      </span>
+      <span className="work-slot" aria-hidden>
+        <Orb size={17} />
       </span>
       <TextSwap text={text} className="min-w-0">
         <ShimmerText>{text}</ShimmerText>
       </TextSwap>
-      {steps > 0 && (
-        <span className="flex shrink-0 items-center gap-0.5 text-xs opacity-70" title={t("{0} خطوة خلصت", { 0: steps })}>
-          <CheckCircleIcon className="h-3 w-3" />
-          <NumberFlow value={steps} />
-        </span>
-      )}
-      <span className="num shrink-0 text-xs opacity-70" aria-hidden="true">
-        {elapsed}
-      </span>
+      <span className="num shrink-0 text-[12.5px] opacity-75">{seconds < 60 ? t("{0} ث", { 0: seconds }) : t("{0} د {1} ث", { 0: Math.floor(seconds / 60), 1: seconds % 60 })}</span>
     </div>
   );
 }

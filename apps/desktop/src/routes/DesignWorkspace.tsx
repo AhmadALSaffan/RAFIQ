@@ -1,5 +1,6 @@
+import { ModelMenu } from "../components/ModelMenu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Tabs, TabsList, TabsTrigger } from "../components/arc/tabs/tabs";
+import { Segments } from "../components/Segments";
 import { Breadcrumb } from "../components/easy/breadcrumb";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
@@ -16,15 +17,13 @@ import {
   handoffDesign,
   listChats,
   listDesignDocuments,
-  listModels,
-  listSkills,
   readDesignDocument,
   readSkill,
   renameDesign,
   saveDesignBoard,
   setDesignFolder,
 } from "../lib/api";
-import type { AgentSkill, ChatMessage, ChatSummary, Design, DesignDocument, LlmModel } from "../lib/types";
+import type { ChatMessage, ChatSummary, Design, DesignDocument } from "../lib/types";
 import { easeOutExpo, snappy } from "../lib/motion";
 import { queueChatMessage } from "../lib/handoff";
 import { fieldDir } from "../lib/bidi";
@@ -35,14 +34,14 @@ import { previousOf } from "../features/design/HistoryPane";
 import { HistoryPane } from "../features/design/HistoryPane";
 import { Board } from "../features/design/Board";
 import { boardHtml, boardItems } from "../features/design/boardLayout";
-import { notify } from "../lib/toast";
+import { notify, notifyFailed } from "../lib/toast";
 
 import { folderName, pickFolder, revealPath } from "../lib/folders";
 import { openExternal } from "../lib/links";
 import { FolderChip } from "../components/FolderPicker";
 import { Markdown } from "../components/Markdown";
 import { Wireframe } from "../components/brand";
-import { Button, DrawnCheck } from "../components/ui";
+import { Button, DrawnCheck, LoadFailed } from "../components/ui";
 import { Resizer } from "../components/Resizer";
 import { usePageMenu } from "../components/ContextMenu";
 import { ChatPage } from "../features/chat";
@@ -52,6 +51,9 @@ import { buildOutline, type BuildOutline } from "../features/design/buildOutline
 import { SLOP_REQUEST } from "../components/ComposerMenus";
 
 import { t } from "../i18n";
+import { AutoTextarea } from "../components/AutoTextarea";
+import { skillsCell, useUsableModels } from "../lib/lists";
+import { useCell } from "../lib/cached";
 const DEVICES = [
   { id: "board", label: t("لوحة"), width: 0 },
   { id: "mobile", label: t("موبايل"), width: 390 },
@@ -340,7 +342,7 @@ export function DesignWorkspace() {
               onClick={() => setRenaming(true)}
               aria-label={t("إعادة تسمية")}
               title={t("إعادة تسمية")}
-              className="shrink-0 rounded-full p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface)] focus-visible:opacity-100 group-hover/title:opacity-100"
+              className="shrink-0 rounded-[8px] p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface)] focus-visible:opacity-100 group-hover/title:opacity-100"
               style={{ color: "var(--color-ink-muted)" }}
             >
               <PencilIcon className="h-3.5 w-3.5" />
@@ -348,15 +350,19 @@ export function DesignWorkspace() {
           </div>
         )}
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="shrink-0">
-          <TabsList aria-label={t("عرض التصميم")}>
-            {(["preview", "history", "spec", "skills"] as Tab[]).map((key) => (
-              <TabsTrigger key={key} value={key} className="!min-w-0">
-                <span className="text-xs">{key === "preview" ? t("معاينة") : key === "history" ? t("النسخ") : key === "spec" ? t("المواصفات") : t("المهارات")}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div className="stage-tabs">
+          <Segments<Tab>
+            label={t("عرض التصميم")}
+            value={tab}
+            options={[
+              { id: "preview", label: t("معاينة") },
+              { id: "history", label: t("النسخ") },
+              { id: "spec", label: t("المواصفات") },
+              { id: "skills", label: t("المهارات") },
+            ]}
+            onChange={setTab}
+          />
+        </div>
 
         <FolderChip
           value={design.working_dir}
@@ -541,14 +547,18 @@ function Rewinding() {
       style={{ background: "color-mix(in oklch, var(--color-surface) 70%, transparent)", backdropFilter: "blur(6px) saturate(0.6)" }}
       role="status"
     >
-      <motion.span
-        className="flex h-12 w-12 items-center justify-center rounded-full"
-        style={{ background: "var(--color-surface)", color: "var(--color-accent)", boxShadow: "0 8px 24px -8px rgb(0 0 0 / 0.25)" }}
-        animate={{ rotate: -360 }}
-        transition={{ duration: 0.9, ease: [0.65, 0, 0.35, 1], repeat: Infinity }}
+      <span
+        className="loop-spin flex h-12 w-12 items-center justify-center rounded-[8px]"
+        style={{
+          background: "var(--color-surface)",
+          color: "var(--color-accent)",
+          boxShadow: "0 8px 24px -8px rgb(0 0 0 / 0.25)",
+          animationTimingFunction: "cubic-bezier(0.65, 0, 0.35, 1)",
+          ["--loop-turn" as string]: "-360deg",
+        }}
       >
         <UndoIcon className="h-6 w-6" />
-      </motion.span>
+      </span>
       <span className="text-xs font-medium" style={{ color: "var(--color-ink)" }}>
         {t("عم يرجّع للنسخة القديمة…")}
       </span>
@@ -674,13 +684,13 @@ function PreviewPane({
                 key={documentKey(doc)}
                 onClick={() => onPick(doc)}
                 title={doc.path ?? doc.name}
-                className="relative shrink-0 rounded-full px-2.5 py-1 text-xs transition-colors"
+                className="relative shrink-0 rounded-[8px] px-2.5 py-1 text-xs transition-colors"
                 style={{ color: on ? "var(--color-ink)" : "var(--color-ink-muted)" }}
               >
                 {on && (
                   <motion.span
                     layoutId="design-file"
-                    className="absolute inset-0 rounded-full"
+                    className="absolute inset-0 rounded-[8px]"
                     style={{ background: "var(--color-surface-2)" }}
                     transition={snappy}
                   />
@@ -704,19 +714,8 @@ function PreviewPane({
             {t("{0} شاشة", { 0: boardItems(boardFiles).filter((i) => i.kind === "screen").length })}
           </span>
         ) : (
-          <div className="flex items-center gap-1 rounded-full p-0.5" style={{ background: "var(--color-surface-2)" }}>
-            {DEVICES.filter((d) => d.id !== "board").map((d) => (
-              <button
-                key={d.id}
-                onClick={() => onDevice(d.id)}
-                aria-pressed={device === d.id}
-                className="relative rounded-full px-2.5 py-1 text-xs transition-colors"
-                style={{ color: device === d.id ? "var(--color-ink)" : "var(--color-ink-muted)" }}
-              >
-                {device === d.id && <motion.span layoutId="design-device" className="absolute inset-0 rounded-full" style={{ background: "var(--color-surface)" }} transition={snappy} />}
-                <span className="relative">{d.label}</span>
-              </button>
-            ))}
+          <div className="w-52">
+            <Segments label={t("المقاس")} value={device as string} options={DEVICES.filter((d) => d.id !== "board").map((d) => ({ id: d.id, label: d.label }))} onChange={(id) => onDevice(id as (typeof DEVICES)[number]["id"])} />
           </div>
         )}
         <div className="flex min-w-0 items-center gap-1">
@@ -851,7 +850,7 @@ function IconButton({
       aria-label={label}
       aria-pressed={active || undefined}
       title={label}
-      className="rounded-full p-1.5 transition-colors hover:bg-[var(--color-surface)] disabled:opacity-40"
+      className="rounded-[8px] p-1.5 transition-colors hover:bg-[var(--color-surface)] disabled:opacity-40"
       style={active ? { background: "var(--color-accent)", color: "var(--color-accent-ink)" } : { color: "var(--color-ink-muted)" }}
     >
       {children}
@@ -861,20 +860,14 @@ function IconButton({
 
 /** What the model is reading from — visible, so the user knows what's behind the design. */
 function SkillsPane() {
-  const [skills, setSkills] = useState<AgentSkill[]>([]);
+  const { data: skills = [], error: loadError, refresh } = useCell(skillsCell);
   const [open, setOpen] = useState<string | null>(null);
   const [content, setContent] = useState<string>("");
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
-  const reload = useCallback(() => {
-    listSkills()
-      .then(setSkills)
-      .catch(() => setSkills([]));
-  }, []);
-
-  useEffect(reload, [reload]);
+  const reload = () => void refresh();
 
   /** Point at a folder that has a SKILL.md — Rafiq copies it into your skills. */
   async function importFolder() {
@@ -894,7 +887,7 @@ function SkillsPane() {
   }
 
   async function remove(name: string) {
-    await deleteSkill(name).catch(() => undefined);
+    await deleteSkill(name).catch((e) => notifyFailed(t("ما قدرت أحذف"), e));
     reload();
   }
 
@@ -932,6 +925,7 @@ function SkillsPane() {
           </span>
           .
         </p>
+        {loadError && !skills.length && <LoadFailed text={t("ما قدرت أحمّل المهارات.")} error={loadError} onRetry={reload} />}
         <ul className="flex flex-col gap-2">
           {skills.map((skill) => (
             <li key={skill.name} className="rounded-2xl" style={{ background: "var(--color-surface)" }}>
@@ -941,7 +935,7 @@ function SkillsPane() {
                     {skill.name}
                   </span>
                   {skill.source === "user" && (
-                    <span className="rounded-full px-1.5 text-[10px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
+                    <span className="rounded-[8px] px-1.5 text-[10px]" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
                       {t("مهارتك")}
                     </span>
                   )}
@@ -968,7 +962,7 @@ function SkillsPane() {
                     <button
                       key={file}
                       onClick={() => show(skill.name, file)}
-                      className="rounded-full border px-2 py-0.5 font-mono text-[10px]"
+                      className="rounded-[8px] border px-2 py-0.5 font-mono text-[10px]"
                       style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
                       dir="ltr"
                     >
@@ -1080,7 +1074,7 @@ function PasteSkillDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
           className="input w-full"
           dir="ltr"
         />
-        <textarea
+        <AutoTextarea
           value={content}
           onChange={(e) => setContent(e.currentTarget.value)}
           placeholder={t("# محتوى المهارة…")}
@@ -1110,7 +1104,7 @@ function PasteSkillDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
 function HandoffDialog({ design, onClose, onDone }: { design: Design; onClose: () => void; onDone: (note: string) => void }) {
   const navigate = useNavigate();
   const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [models, setModels] = useState<LlmModel[]>([]);
+  const models = useUsableModels();
   const [target, setTarget] = useState<"existing" | "new" | "task">("new");
   const [chatId, setChatId] = useState("");
   const [modelId, setModelId] = useState(design.model_id ?? "");
@@ -1124,14 +1118,9 @@ function HandoffDialog({ design, onClose, onDone }: { design: Design; onClose: (
         setChats(list);
         setChatId(list[0]?.id ?? "");
       })
-      .catch(() => setChats([]));
-    listModels()
-      .then((list) => {
-        setModels(list.filter((m) => m.verify_ok !== false));
-        setModelId((cur) => cur || list[0]?.id || "");
-      })
-      .catch(() => setModels([]));
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
+  useEffect(() => setModelId((cur) => cur || models[0]?.id || ""), [models]);
 
   async function send() {
     setBusy(true);
@@ -1227,13 +1216,7 @@ function HandoffDialog({ design, onClose, onDone }: { design: Design; onClose: (
 
         <label className="flex items-center justify-between gap-3 text-xs" style={{ color: "var(--color-ink-muted)" }}>
           {t("النموذج اللي رح يبرمج")}
-          <select value={modelId} onChange={(e) => setModelId(e.currentTarget.value)} className="input w-48">
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          <ModelMenu field models={models} value={modelId} onChange={setModelId} />
         </label>
 
         {error && (

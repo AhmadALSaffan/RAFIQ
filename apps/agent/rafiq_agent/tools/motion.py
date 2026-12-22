@@ -13,6 +13,27 @@ from rafiq_agent.storage.models import MotionProject
 from rafiq_agent.tools.base import Tool, ToolResult
 
 MAX_OUTPUT = 24_000
+# A render is refused while any of these stands: black stretches, media fetched and never
+# used, a real machine built from primitive shapes.
+REFUSE_RENDER = {"M020", "M021", "M022"}
+
+
+def draft_scene(scene: dict[str, Any]) -> dict[str, Any]:
+    """The scene for a quick look: every 3D layer at the plain render, no motion-blur samples
+    or supersampling — seconds instead of minutes."""
+    import copy
+
+    out = copy.deepcopy(scene)
+
+    def walk(layers: list[dict[str, Any]]) -> None:
+        for layer in layers:
+            spec = layer.get("scene3d")
+            if isinstance(spec, dict):
+                spec["quality"] = "standard"
+            walk(layer.get("children") or [])
+
+    walk(out.get("layers") or [])
+    return out
 
 
 def _clip(text: str) -> str:
@@ -175,12 +196,16 @@ class MotionRenderFramesTool(_ProjectTool):
     name = "motion_render_frames"
     category = "read_only"
     description = (
-        "صور PNG لأوقات معيّنة من المشهد (حتى 6) — لتشوف النتيجة بعينك. إذا موديلك ما بيشوف صور، "
-        "بترجعلك وصف مكتوب من موديل رؤية (إذا المستخدم حدد واحد) أو التقرير النصي."
+        "صور PNG لأوقات معيّنة من المشهد (حتى 6) — لتشوف النتيجة بعينك. افتراضياً مسودة سريعة (640px، "
+        "الـ 3D بالرندر العادي): ثواني بدل دقائق. final=true بس للتأكد من الشكل النهائي للقطة وحدة. إذا موديلك "
+        "ما بيشوف صور، بترجعلك وصف مكتوب من موديل رؤية (إذا المستخدم حدد واحد) أو التقرير النصي."
     )
     parameters = {
         "type": "object",
-        "properties": {"times": {"type": "array", "items": {"type": "number"}}},
+        "properties": {
+            "times": {"type": "array", "items": {"type": "number"}},
+            "final": {"type": "boolean", "description": "الجودة النهائية (أبطأ بكتير) بدل المسودة"},
+        },
         "required": ["times"],
     }
 
@@ -202,11 +227,12 @@ class MotionRenderFramesTool(_ProjectTool):
                 return ToolResult(ok=False, output="project not found")
             kit = await service.kit_for(session, project)
             scene = project.scene
+        final = bool(args.get("final"))
         try:
-            images = await service.frames(scene, kit, times)
+            images = await service.frames(scene if final else draft_scene(scene), kit, times, 960 if final else 640)
         except (bridge.EngineUnavailable, bridge.EngineError) as exc:
             return ToolResult(ok=False, output=f"can't draw frames now ({exc}) — use motion_inspect")
-        labels = ", ".join(f"{t:.2f}s" for t in times)
+        labels = ", ".join(f"{t:.2f}s" for t in times) + ("" if final else " (draft: 3D at standard quality — the export is finer)")
         if self._sees():
             return ToolResult(ok=True, output=f"{len(images)} frames: {labels}", images=images)
         # A model that can't see gets the frames in words: from the vision helper when the user
@@ -238,6 +264,19 @@ class MotionRenderTool(_ProjectTool):
     }
 
     async def run(self, args: dict[str, Any]) -> ToolResult:
+        async with SessionLocal() as session:
+            project = await self._project(session)
+            if not project:
+                return ToolResult(ok=False, output="project not found")
+            kit = await service.kit_for(session, project)
+            scene = project.scene
+        found = [i for i in (await service.check(scene, kit, full=False))["issues"] if i["code"] in REFUSE_RENDER]
+        if found:
+            return ToolResult(
+                ok=False,
+                output="not rendered — the video isn't finished:\n" + service.format_issues(found)
+                + "\nFix these first (a render of a video with black holes or toy machines wastes the user's time).",
+            )
         settings = {"format": "mp4", "size": args.get("size") or "1080p", "fps": args.get("fps"), "codec": args.get("codec") or "h264"}
         try:
             result = await bridge.call("export", {"projectId": self.project_id, "settings": settings}, timeout=3600)
@@ -276,11 +315,17 @@ class MotionAnalyzeVideoTool(_ProjectTool):
 
 
 def motion_tools(project_id: str, on_change: Any = None, chat_model: str | None = None, *, guided: bool = True) -> list[Tool]:
+    from rafiq_agent.tools.motion_film import MotionFilmTool
+    from rafiq_agent.tools.motion_library import MotionLibraryTool
     from rafiq_agent.tools.motion_media import MotionReferenceTool, media_tools
+    from rafiq_agent.tools.motion_shots import MotionShotTool
 
     return [
         MotionGetSceneTool(project_id),
         MotionPatchSceneTool(project_id, on_change),
+        MotionLibraryTool(project_id, on_change),
+        MotionFilmTool(project_id, on_change),
+        MotionShotTool(project_id, on_change),
         MotionLintTool(project_id),
         MotionInspectTool(project_id),
         MotionReviewTool(project_id, guided),

@@ -6,8 +6,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { deleteWorkspace, listModels, saveWorkspace } from "../lib/api";
-import type { LlmModel, Workspace, WorkspaceInput } from "../lib/types";
+import { MenuPanel, useGlide } from "./MenuPanel";
+import { deleteWorkspace, saveWorkspace } from "../lib/api";
+import { useUsableModels } from "../lib/lists";
+import type { Workspace, WorkspaceInput } from "../lib/types";
 import { easeOutExpo, snappy } from "../lib/motion";
 import { fieldDir } from "../lib/bidi";
 import { folderName } from "../lib/folders";
@@ -15,9 +17,10 @@ import { refreshWorkspaces, setCurrentWorkspace, useWorkspaces, WORKSPACE_COLORS
 import { FolderPicker } from "./FolderPicker";
 import { Button, ErrorText, Field } from "./ui";
 import { BudgetMeter } from "./BudgetMeter";
-import { BriefcaseIcon, ChevronDownIcon, PlusIcon, SettingsIcon, TrashIcon, XIcon } from "./Icons";
+import { BriefcaseIcon, CheckIcon, ChevronDownIcon, PlusIcon, SettingsIcon, TrashIcon, XIcon } from "./Icons";
 import { t } from "../i18n";
 import { RichTextEditor } from "./arc/rich-text-editor/rich-text-editor";
+import { notifyFailed } from "../lib/toast";
 
 function Dot({ color, className = "h-2.5 w-2.5" }: { color: string | null; className?: string }) {
   return <span className={`inline-block shrink-0 rounded-full ${className}`} style={{ background: color ?? "var(--color-ink-muted)" }} />;
@@ -28,6 +31,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   const [open, setOpen] = useState(false);
   const [manage, setManage] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const { list, props: glide } = useGlide<HTMLDivElement>();
 
   useEffect(() => {
     if (!open) return;
@@ -56,21 +60,14 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
             <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
               {label}
             </span>
-            <ChevronDownIcon className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
+            <ChevronDownIcon className="turn h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
           </>
         )}
       </button>
 
       <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -4, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
-            transition={{ duration: 0.2, ease: easeOutExpo }}
-            className="absolute start-0 top-full mt-1 flex w-60 flex-col gap-0.5 rounded-2xl border p-1.5 shadow-xl"
-            style={{ zIndex: "var(--z-index-modal)" as unknown as number, borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-          >
+          <MenuPanel ref={list} {...glide} className="glide start-0 top-full mt-1 w-60" style={{ zIndex: "var(--z-index-modal)" as unknown as number }}>
             <Row active={currentId === null} onClick={() => (setCurrentWorkspace(null), setOpen(false))}>
               <BriefcaseIcon className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
               <span className="flex-1 truncate">{t("كل الشغل")}</span>
@@ -86,7 +83,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                 </span>
               </Row>
             ))}
-            <div className="my-1 border-t" style={{ borderColor: "var(--color-border)" }} />
+            <div className="menu-line" />
             <Row
               active={false}
               onClick={() => {
@@ -97,7 +94,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
               <SettingsIcon className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
               <span className="flex-1">{all.length ? t("إدارة مساحات العمل") : t("أنشئ مساحة عمل")}</span>
             </Row>
-          </motion.div>
+          </MenuPanel>
         )}
       </AnimatePresence>
 
@@ -110,10 +107,11 @@ function Row({ active, onClick, children }: { active: boolean; onClick: () => vo
   return (
     <button
       onClick={onClick}
-      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-xs transition-colors hover:bg-[var(--color-surface-2)]"
-      style={{ background: active ? "var(--color-surface-2)" : undefined, color: active ? "var(--color-ink)" : undefined }}
+      aria-current={active || undefined}
+      className="menu-row"
     >
       {children}
+      {active && <CheckIcon style={{ color: "var(--color-accent)" }} />}
     </button>
   );
 }
@@ -150,16 +148,11 @@ function DollarInput({ value, onChange }: { value: number | null; onChange: (val
 
 export function WorkspacesDialog({ onClose }: { onClose: () => void }) {
   const { all } = useWorkspaces();
-  const [models, setModels] = useState<LlmModel[]>([]);
+  const models = useUsableModels();
   const [editing, setEditing] = useState<{ id?: string; draft: WorkspaceInput } | null>(all.length ? null : { draft: { ...EMPTY } });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    listModels()
-      .then((m) => setModels(m.filter((x) => x.verify_ok !== false)))
-      .catch(() => setModels([]));
-  }, []);
 
   async function save() {
     if (!editing || !editing.draft.name.trim()) return;
@@ -178,7 +171,7 @@ export function WorkspacesDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function remove(w: Workspace) {
-    await deleteWorkspace(w.id).catch(() => undefined);
+    await deleteWorkspace(w.id).catch((e) => notifyFailed(t("ما قدرت أحذف"), e));
     await refreshWorkspaces();
   }
 
@@ -207,7 +200,7 @@ export function WorkspacesDialog({ onClose }: { onClose: () => void }) {
               {t("كل مشروع بمجلده ونموذجه وتعليماته. لما تختار مساحة، المحادثات والمهام والتصاميم بتتصفّى عليها والجلسات الجديدة بتبلّش بإعداداتها.")}
             </p>
           </div>
-          <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-1 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+          <button onClick={onClose} aria-label={t("إغلاق")} className="rounded-[8px] p-1 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
             <XIcon className="h-4 w-4" />
           </button>
         </div>
@@ -231,7 +224,7 @@ export function WorkspacesDialog({ onClose }: { onClose: () => void }) {
                 <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing({ id: w.id, draft: { name: w.name, working_dir: w.working_dir, model_id: w.model_id, instructions: w.instructions, color: w.color, daily_budget_usd: w.daily_budget_usd ?? null } })}>
                   {t("عدّل")}
                 </Button>
-                <button onClick={() => void remove(w)} aria-label={t("احذف")} title={t("احذف المساحة — الجلسات بتضل بس بدون مساحة")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+                <button onClick={() => void remove(w)} aria-label={t("احذف")} title={t("احذف المساحة — الجلسات بتضل بس بدون مساحة")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
                   <TrashIcon className="h-3.5 w-3.5" />
                 </button>
               </li>

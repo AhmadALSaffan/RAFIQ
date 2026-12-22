@@ -5,7 +5,7 @@ import type { Resolution, ToolCall } from "../lib/types";
 import { easeOutExpo } from "../lib/motion";
 import { toolLabel } from "../lib/tools";
 import { AlertIcon, ShieldIcon, SpinnerIcon, TerminalIcon } from "./Icons";
-import { Button, DrawnCheck } from "./ui";
+import { DrawnCheck } from "./ui";
 
 import { t } from "../i18n";
 import { Orb } from "./Orb";
@@ -143,7 +143,7 @@ export function ToolCard({
       layout
       transition={{ layout: { type: "spring", visualDuration: 0.4, bounce: 0.12 } }}
       className={`overflow-hidden ${pill ? "w-fit max-w-full" : "w-full"}`}
-      style={{ background: "var(--color-surface)", borderRadius: pill ? 999 : 16 }}
+      style={{ background: "var(--color-surface)", borderRadius: pill ? 10 : 16 }}
     >
       <motion.div layout="position" className={`flex items-start justify-between gap-2 ${pill ? "px-3.5 py-1.5" : "px-4 py-2.5"}`}>
         <span className="flex min-w-0 flex-col gap-0.5">
@@ -244,136 +244,216 @@ export function ToolCard({
   );
 }
 
-export function ArgsPanel({ call }: { call: ToolCall }) {
+/** What a step was given and what came back, opened under its line. */
+export function StepDetails({ args, result }: { args?: Record<string, unknown>; result?: { ok: boolean; output: string } }) {
+  const given = args && Object.keys(args).length ? formatArgs(args) : "";
+  const out = result?.output.trim() ? prettyOutput(result.output) : null;
+  if (!given && !out) return null;
+  const part = "whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs leading-relaxed";
   return (
-    <div className="rounded-xl px-4 py-3" style={{ background: "var(--color-surface-2)" }}>
-      <div className="mb-1.5">
-        <ToolTitle name={call.tool} />
-      </div>
-      <Clamped text={formatArgs(call.args)} maxRem={14} className="whitespace-pre-wrap break-words font-mono text-xs" style={{ color: "var(--color-ink)" }} dir="ltr" />
+    <div className="my-1.5 overflow-hidden rounded-[10px]" style={{ background: "var(--color-surface)" }}>
+      {given && <Clamped text={given} maxRem={8} className={part} style={{ color: "var(--color-ink-muted)" }} dir="ltr" />}
+      {out && (
+        <div className={given ? "border-t" : ""} style={{ borderColor: "var(--color-border)" }}>
+          <Clamped text={out.text} maxRem={8} className={part} style={{ color: result!.ok ? "var(--color-ink)" : "var(--color-danger)" }} dir={out.json ? "ltr" : "auto"} />
+        </div>
+      )}
     </div>
   );
 }
 
-/** A write shown as what it changes — the diff — rather than the whole new file. */
-function PreviewPanel({ call }: { call: ToolCall }) {
+/** What it wants to do, in its own voice. */
+function asking(call: ToolCall): string {
+  const fresh = Boolean(call.preview && /\(new file|^new: /.test(call.preview));
+  switch (call.tool) {
+    case "filesystem_write":
+      return fresh ? t("بدي أكتب ملف جديد") : t("بدي أكتب فوق ملف موجود");
+    case "word_write":
+    case "slides_write":
+    case "excel_write":
+      return t("بدي أعملك ملف");
+    case "filesystem_edit":
+      return t("بدي أعدّل ملف");
+    case "filesystem_delete":
+      return t("بدي أحذف ملف");
+    case "shell_run":
+      return t("بدي أشغّل أمر على جهازك");
+    case "process_kill":
+      return t("بدي أوقّف برنامج شغّال");
+    case "web_fetch":
+      return t("بدي أفتح صفحة ويب");
+    case "web_search":
+      return t("بدي أدوّر على الإنترنت");
+    case "memory_save":
+      return t("بدي أحفظ شي بالذاكرة");
+    case "note_create":
+      return t("بدي أكتب ملاحظة جديدة");
+    case "note_edit":
+      return t("بدي أعدّل ملاحظة إلك");
+    case "create_tasks":
+      return t("بدي أبلّش مهام بالخلفية");
+    case "notify_post":
+      return t("بدي أبعت رسالة لقناة الفريق");
+    case "spending_cap":
+      return t("وصلت حد المصروف");
+    default:
+      return t("بدي أستعمل «{0}»", { 0: toolLabel(call.tool) });
+  }
+}
+
+/** The one or two words under it: the file and where, or the group of permissions it's in. */
+function askingAbout(call: ToolCall, folder: string | null): React.ReactNode {
+  if (call.tool === "spending_cap") return t("الصرف {0}$ والحد {1}$", { 0: String(call.args.spent_usd), 1: String(call.args.limit_usd) });
   const path = typeof call.args.path === "string" ? call.args.path : "";
+  if (!path) return permissionLabelOf(call.tool);
+  const place = folder?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
   return (
-    <div className="rounded-xl px-4 py-3" style={{ background: "var(--color-surface-2)" }}>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <ToolTitle name={call.tool} />
-        {path && (
-          <code className="truncate font-mono text-xs" style={{ color: "var(--color-ink-muted)" }} dir="ltr">
-            {path}
-          </code>
-        )}
-      </div>
-      <p className="mb-1.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-        {t("شو رح يتغيّر:")}
-      </p>
-      <DiffView diff={call.preview ?? ""} maxHeight="20rem" />
-    </div>
+    <>
+      <bdi>{path}</bdi>
+      {place && (
+        <>
+          {" · "}
+          <bdi>{place}</bdi>
+        </>
+      )}
+    </>
   );
 }
 
-/** The approve/deny card — radiates until answered, then settles into its verdict. */
-export function PermissionCard({
+/**
+ * The question itself: what it wants to do, what that changes, and yes or no. Allowing what
+ * can't be undone takes a press-and-hold, so a stray click never does it.
+ */
+export function AskBody({
   call,
-  resolution,
-  onResolve,
+  onAnswer,
+  busy = false,
+  always,
+  onAlways,
+  folder = null,
+  orb = false,
+  keys = false,
 }: {
   call: ToolCall;
-  resolution: Resolution;
-  onResolve: (resolution: PermissionAnswer) => void;
+  onAnswer: (answer: PermissionAnswer) => void;
+  /** The answer is on its way: no second one meanwhile. */
+  busy?: boolean;
+  always: boolean;
+  onAlways: (on: boolean) => void;
+  folder?: string | null;
+  /** The working orb waits here instead of the shield. */
+  orb?: boolean;
+  /** Enter and Escape answer it: said on the buttons. */
+  keys?: boolean;
 }) {
-  const pending = resolution === "pending";
-  const group = permissionLabelOf(call.tool);
   const hold = needsHold(call.tool, call.args);
-  if (resolution === "reviewed") return <ReviewedNote call={call} />;
+  const args = call.tool === "spending_cap" ? "" : formatArgs(call.args);
   return (
-    <div
-      className={`rounded-2xl border-2 px-4 py-4 transition-[border-color] duration-300 ${pending ? "pending-ring" : ""}`}
-      style={{ background: "var(--color-surface)", borderColor: pending ? "var(--color-pending)" : "var(--color-border)" }}
-    >
-      <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-        <motion.span
-          animate={pending ? { rotate: [0, -12, 12, -8, 0] } : { rotate: 0 }}
-          transition={pending ? { duration: 0.6, repeat: Infinity, repeatDelay: 2.4 } : { duration: 0.2 }}
-          className="inline-flex"
-        >
-          <ShieldIcon className="h-4 w-4" style={{ color: "var(--color-pending)" }} />
-        </motion.span>
-        {t("رفيق بدّه إذنك قبل ما يكمّل")}
+    <div className={`transition-opacity ${busy ? "opacity-60" : ""}`} aria-busy={busy} inert={busy || undefined}>
+      <div className="flex items-center gap-[11px]">
+        <span className="ask-spot" data-orb={orb ? "ask" : undefined} aria-hidden>
+          {!orb && <ShieldIcon className="h-[17px] w-[17px]" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14.5px] font-semibold leading-normal">{asking(call)}</span>
+          <span className="block truncate text-[12.5px]" style={{ color: "var(--color-ink-muted)" }}>
+            {askingAbout(call, folder)}
+          </span>
+        </span>
       </div>
       {call.tool === "spending_cap" ? (
-        <p className="text-sm">
-          {t("وصلت حد المصروف: الصرف {0}$ والحد {1}$. بدك أكمّل؟ إذا سمحت، بكمّل لحد ما أصرف قد الحد كمان مرة.", { 0: String(call.args.spent_usd), 1: String(call.args.limit_usd) })}
-        </p>
+        <p className="my-2.5 text-[13.5px]">{t("إذا سمحت، بكمّل لحد ما أصرف قد الحد كمان مرة.")}</p>
       ) : call.preview ? (
-        <PreviewPanel call={call} />
+        <div className="my-2.5">
+          <DiffView diff={call.preview} maxHeight="min(13rem, 30vh)" />
+        </div>
+      ) : args.trim() ? (
+        <div className="my-2.5 max-h-[min(13rem,30vh)] overflow-y-auto rounded-[10px]" style={{ background: "var(--color-surface-2)" }}>
+          <pre className="whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs leading-relaxed" dir="ltr">
+            {args}
+          </pre>
+        </div>
       ) : (
-        <ArgsPanel call={call} />
+        <div className="h-2.5" />
       )}
       {call.review && (
-        <p className="mt-2.5 flex items-start gap-1.5 text-xs leading-relaxed" style={{ color: "var(--color-pending)" }}>
+        <p className="mb-2.5 flex items-start gap-1.5 text-xs leading-relaxed" style={{ color: "var(--color-pending)" }}>
           <ShieldIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             <span className="font-medium">{t("رأي المراجع:")}</span> {call.review}
           </span>
         </p>
       )}
-      <AnimatePresence mode="wait" initial={false}>
-        {pending ? (
-          <motion.div key="actions" exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }} className="mt-3 flex flex-wrap items-center gap-2">
-            {hold ? (
-              // Can't be undone: allowing it takes a press-and-hold, so a stray click never does.
-              <HoldButton
-                onConfirm={() => onResolve("approved")}
-                style={{ background: "var(--color-danger)", color: "white" }}
-                fill="color-mix(in oklch, black 30%, transparent)"
-              >
-                {t("اضغط مطوّل للسماح")}
-              </HoldButton>
-            ) : (
-              <Button variant="accent" onClick={() => onResolve("approved")} className="px-3.5 py-1.5">
-                {t("سماح")}
-              </Button>
-            )}
-            <Button variant="danger" onClick={() => onResolve("denied")} className="px-3.5 py-1.5">
-              {t("رفض")}
-            </Button>
-            {canAlwaysAllow(call.tool) && !hold && (
-              <Button
-                variant="ghost"
-                onClick={() => onResolve("always")}
-                className="ms-auto px-3 py-1.5 text-xs"
-                title={t("«{0}» بتصير بدون سؤال — فيك ترجّعها من الإعدادات ← السماحيات", { 0: group })}
-              >
-                {t("اسمح دايماً لـ «{0}»", { 0: group })}
-              </Button>
-            )}
-          </motion.div>
+      <div className="flex flex-wrap items-center gap-2">
+        {hold ? (
+          <HoldButton onConfirm={() => onAnswer("approved")} className="!rounded-[10px]" style={{ background: "var(--color-danger)", color: "white" }} fill="color-mix(in oklch, black 30%, transparent)">
+            {t("اضغط مطوّل للسماح")}
+          </HoldButton>
         ) : (
-          <motion.p
-            key="resolved"
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mt-3 flex items-center gap-1.5 text-xs font-medium"
-            style={{ color: resolution === "approved" ? "var(--color-success)" : "var(--color-danger)" }}
-          >
-            {resolution === "approved" ? <DrawnCheck className="h-3.5 w-3.5" /> : <AlertIcon className="h-3.5 w-3.5" />}
-            {resolution === "approved" ? t("سمحتله") : t("رفضت")}
-          </motion.p>
+          <button type="button" className="tap tap-text tap-go" onClick={() => onAnswer(always ? "always" : "approved")}>
+            {t("اسمح")}
+            {keys && <kbd>Enter</kbd>}
+          </button>
         )}
-      </AnimatePresence>
+        <button type="button" className="tap tap-text tap-field font-medium" onClick={() => onAnswer("denied")}>
+          {t("رفض")}
+          {keys && <kbd>Esc</kbd>}
+        </button>
+        {canAlwaysAllow(call.tool) && !hold && (
+          <label className="ms-auto flex cursor-pointer items-center gap-2 text-[13px]" style={{ color: "var(--color-ink-muted)" }} title={t("فيك ترجّعها من الإعدادات ← السماحيات")}>
+            <input type="checkbox" className="tick-box" checked={always} onChange={(e) => onAlways(e.target.checked)} />
+            {t("لا تسألني عن «{0}»", { 0: permissionLabelOf(call.tool) })}
+          </label>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** The same question where there's no box to dock it over (a task's page), and its verdict. */
+export function PermissionCard({
+  call,
+  resolution,
+  onResolve,
+  busy = false,
+}: {
+  call: ToolCall;
+  resolution: Resolution;
+  onResolve: (resolution: PermissionAnswer) => void;
+  busy?: boolean;
+}) {
+  const [always, setAlways] = useState(false);
+  if (resolution === "reviewed") return <ReviewedNote call={call} />;
+  if (resolution === "pending")
+    return (
+      <div className="msg-box p-[13px] pb-3">
+        <AskBody call={call} busy={busy} always={always} onAlways={setAlways} onAnswer={onResolve} />
+      </div>
+    );
+  const allowed = resolution === "approved";
+  return (
+    <p className="appear flex min-w-0 items-center gap-2 text-[13.5px]" style={{ color: "var(--color-ink-muted)" }}>
+      <span className="flex shrink-0 items-center gap-2 font-medium" style={{ color: allowed ? "var(--color-success)" : "var(--color-danger)" }}>
+        {allowed ? <DrawnCheck className="h-3.5 w-3.5" /> : <AlertIcon className="h-3.5 w-3.5" />}
+        {allowed ? t("سمحتله") : t("رفضت")}
+      </span>
+      <span className="min-w-0 truncate">
+        {toolLabel(call.tool)}
+        {typeof call.args.path === "string" && (
+          <>
+            {" · "}
+            <bdi>{call.args.path}</bdi>
+          </>
+        )}
+      </span>
+    </p>
   );
 }
 
 /** A step the smart-approvals reviewer let through: one quiet line, with why. */
 function ReviewedNote({ call }: { call: ToolCall }) {
   return (
-    <div className="flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-xs leading-relaxed" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
+    <div className="flex items-start gap-2 rounded-[10px] px-3.5 py-2.5 text-xs leading-relaxed" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
       <ShieldIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-success)" }} />
       <span>
         <span className="font-medium" style={{ color: "var(--color-success)" }}>

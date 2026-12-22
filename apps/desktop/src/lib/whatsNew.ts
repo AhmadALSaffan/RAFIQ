@@ -32,6 +32,9 @@ import terminalRu from "../assets/whats-new/0.5.17-ru.webp";
 import arabicTerminalAr from "../assets/whats-new/0.5.18-ar.webp";
 import arabicTerminalEn from "../assets/whats-new/0.5.18-en.webp";
 import arabicTerminalRu from "../assets/whats-new/0.5.18-ru.webp";
+import redesignAr from "../assets/whats-new/0.6.0-ar.webp";
+import redesignEn from "../assets/whats-new/0.6.0-en.webp";
+import redesignRu from "../assets/whats-new/0.6.0-ru.webp";
 
 // The version whose dialog the user closed. (A new key: the first builds marked a version
 // seen as soon as it opened, shown or not.)
@@ -57,6 +60,18 @@ export interface ReleaseNews {
 const RELEASE_VIDEO = (version: string, lang: Locale) => `https://github.com/AhmadALSaffan/RAFIQ/releases/download/v${version}/whats-new-${lang}.mp4`;
 
 export const NEWS: ReleaseNews[] = [
+  {
+    version: "0.6.0",
+    images: { ar: redesignAr, en: redesignEn, ru: redesignRu },
+    title: () => t("رفيق بشكل جديد"),
+    points: () => [
+      t("تصميم جديد لكل الصفحات، بالفاتح والغامق، وبنمط واحد من أول شاشة لآخر إعداد"),
+      t("صفحة رئيسية بتبدأ منها أي شي: محادثة، مستند، تصميم، فيديو، أو مهمة مجدولة"),
+      t("محادثات أسرع وأسلس، بتكمّل الرد المقطوع وبتحفظ اللي ما بعته"),
+      t("أفلام 3D واقعية من كم كلمة: لقطات جاهزة، وأماكن وكواكب ومجسّمات حقيقية"),
+      t("إضافة موديل بثلاث خطوات، وتبديل المفتاح المنتهي بدون ما تعيد الوكيل"),
+    ],
+  },
   {
     version: "0.5.20",
     title: () => t("وكيلك بيعرف ملفاتك"),

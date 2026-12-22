@@ -47,6 +47,8 @@ const ICONS: Record<string, SimpleIcon> = {
 const MONOGRAMS: Record<string, { text: string; color: string }> = {
   xai: { text: "X", color: "#111111" },
   custom: { text: "⚙", color: "#8B8B8B" },
+  // Rafiq's own plans: the first letter of its Arabic name (a character code, since it is a mark, not UI text).
+  rafiq: { text: String.fromCharCode(0x631), color: "#E68835" },
   authai: { text: "A", color: "#B7791F" },
   azure: { text: "Az", color: "#0078D4" },
   bedrock: { text: "aws", color: "#FF9900" },

@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
-import { easeOutExpo } from "../lib/motion";
+import { AnimatePresence } from "motion/react";
+import { glideTo, MenuPanel } from "./MenuPanel";
 
 import { t } from "../i18n";
 export interface MenuItem {
@@ -162,13 +162,13 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
   }, [menu, active]);
 
   // Keep the menu inside the window.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menu || !ref.current) return;
-    const box = ref.current.getBoundingClientRect();
-    const overflowX = menu.x + box.width - window.innerWidth + 8;
-    const overflowY = menu.y + box.height - window.innerHeight + 8;
-    setOffset({ x: overflowX > 0 ? -box.width : 0, y: overflowY > 0 ? -box.height : 0 });
+    // Its own size, not the one it's drawn at: it's still growing.
+    const { offsetWidth: width, offsetHeight: height } = ref.current;
+    setOffset({ x: menu.x + width > window.innerWidth - 8 ? -width : 0, y: menu.y + height > window.innerHeight - 8 ? -height : 0 });
   }, [menu]);
+  useLayoutEffect(() => glideTo(ref.current, ref.current?.querySelector<HTMLElement>('[data-at="true"]')), [menu, active]);
 
   let index = -1;
 
@@ -178,26 +178,17 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
       {createPortal(
         <AnimatePresence>
           {menu && (
-            <motion.div
+            <MenuPanel
               ref={ref}
               role="menu"
-              initial={{ opacity: 0, scale: 0.97, y: -2 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.1 } }}
-              transition={{ duration: 0.14, ease: easeOutExpo }}
               onMouseDown={(e) => e.stopPropagation()}
-              className="fixed min-w-44 max-w-72 overflow-hidden rounded-2xl border p-1 shadow-2xl"
-              style={{
-                left: menu.x + offset.x,
-                top: menu.y + offset.y,
-                zIndex: "var(--z-index-modal)" as unknown as number,
-                borderColor: "var(--color-border)",
-                background: "var(--color-surface)",
-              }}
+              className="glide min-w-44 max-w-72"
+              up={offset.y < 0}
+              style={{ position: "fixed", left: menu.x + offset.x, top: menu.y + offset.y, zIndex: "var(--z-index-modal)" as unknown as number, ["--menu-x" as string]: offset.x ? "100%" : "0%" }}
             >
               {menu.entries.map((entry, i) => {
                 if (!isItem(entry)) {
-                  return <span key={`sep-${i}`} className="my-1 block h-px" style={{ background: "var(--color-border)" }} />;
+                  return <span key={`sep-${i}`} className="menu-line" />;
                 }
                 if (!entry.disabled) index += 1;
                 const current = index;
@@ -211,11 +202,9 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
                       entry.onSelect();
                       setMenu(null);
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm transition-colors disabled:opacity-40"
-                    style={{
-                      background: current === active && !entry.disabled ? "var(--color-surface-2)" : "transparent",
-                      color: entry.danger ? "var(--color-danger)" : "var(--color-ink)",
-                    }}
+                    data-at={current === active && !entry.disabled}
+                    className="menu-row disabled:opacity-40"
+                    style={entry.danger ? { color: "var(--color-danger)" } : undefined}
                   >
                     {entry.Icon && <entry.Icon className="h-4 w-4 shrink-0" style={{ color: entry.danger ? "var(--color-danger)" : "var(--color-ink-muted)" }} />}
                     <span className="min-w-0 flex-1 truncate">{entry.label}</span>
@@ -227,7 +216,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
                   </button>
                 );
               })}
-            </motion.div>
+            </MenuPanel>
           )}
         </AnimatePresence>,
         document.body,

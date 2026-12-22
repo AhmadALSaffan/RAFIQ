@@ -7,8 +7,19 @@ export async function getSettings(): Promise<AppSettings> {
   return request<AppSettings>("/settings");
 }
 
+let saves = 0;
+let onSaved: (settings: AppSettings) => void = () => undefined;
+
+/** The shared copy (lib/lists.ts) hears of every save, whichever page made it. */
+export function whenSettingsSaved(listener: (settings: AppSettings) => void): void {
+  onSaved = listener;
+}
+
 export async function updateSettings(next: AppSettings): Promise<AppSettings> {
-  return request<AppSettings>("/settings", { method: "PUT", body: JSON.stringify(next) });
+  const mine = ++saves;
+  const saved = await request<AppSettings>("/settings", { method: "PUT", body: JSON.stringify(next) });
+  if (mine === saves) onSaved(saved); // a newer save is on its way: its answer is the one that counts
+  return saved;
 }
 
 /** Which web-search services have a key saved (never the keys). */

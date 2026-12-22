@@ -1,216 +1,221 @@
 /**
- * The tasks: what Rafiq is working on (often several at once), what's waiting, and what it
- * finished.
- *
- * Same treatment as the inbox — filters and search on top, one row per task, and each row
- * is a small status report: running ones carry a live line, and anything blocked on
- * permission says so loudly.
+ * The tasks: one box that starts them (now, at an hour, or when something happens), and under
+ * it what's waiting for you, what's running, and a line for each one that's over.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useCurrentWorkspaceId } from "../../lib/workspace";
-import { AnimatePresence, motion } from "motion/react";
-import { createTask, deleteTask, getTask, listModels, listTasks, quietly } from "../../lib/api";
-import type { LlmModel, TaskStatus, TaskSummary } from "../../lib/types";
-import { listContainer, listItem, snappy } from "../../lib/motion";
-import { timeAgo } from "../../lib/time";
-import { folderName } from "../../lib/folders";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { createTask, deleteTask, getTask } from "../../lib/api";
+import { useBatches } from "../../lib/batches";
 import { fieldDir } from "../../lib/bidi";
-import { BrandMark } from "../../components/BrandMark";
-import { useElementMenu, usePageMenu } from "../../components/ContextMenu";
-import {
-  ChatIcon,
-  FolderIcon,
-  PaperclipIcon,
-  PlusIcon,
-  SearchIcon,
-  ShieldIcon,
-  TrashIcon,
-  XIcon,
-} from "../../components/Icons";
-import { StatusPill } from "../../components/StatusPill";
-import { PageHeader, RefreshButton, StatusStripe } from "../../components/Page";
-import { Button, EmptyState, Reveal } from "../../components/ui";
-import { NewTaskForm } from "./NewTaskForm";
-import { SchedulesPanel, TemplatesPanel, type TemplateSeed } from "./automation";
-import { STATUS_COLOR, statusFilterLabel } from "./pieces";
-
-import { BigNumber, Block, BracketLabel, LedBar } from "../../components/brand";
-import { t } from "../../i18n";
-import { roving } from "../../lib/keyboard";
+import { useCell } from "../../lib/cached";
+import { inWorkspace, modelsCell, tasksCell } from "../../lib/lists";
+import { dayLabel, parseUtc } from "../../lib/time";
+import { notifyFailed } from "../../lib/toast";
+import type { LlmModel, TaskSummary } from "../../lib/types";
+import { useCurrentWorkspaceId } from "../../lib/workspace";
+import { BoxTabs } from "../../components/BoxTabs";
+import { usePageMenu } from "../../components/ContextMenu";
+import { BoltIcon, ClockIcon, EyeIcon, SearchIcon, TasksIcon, XIcon } from "../../components/Icons";
+import { Ideas } from "../../components/Ideas";
+import { PageDialog } from "../../components/PageDialog";
+import { PageScene } from "../../components/PageScene";
+import { Segments } from "../../components/Segments";
 import { Skeleton } from "../../components/easy/skeleton";
-type Filter = "all" | "active" | "planned" | "queued" | "completed" | "failed";
-type View = "tasks" | "schedules" | "templates";
+import { Button, LoadFailed } from "../../components/ui";
+import { blankDraft, type TaskDraft, type When } from "./draft";
+import { DoneTask, isLive, LiveTask, type RowActs } from "./rows";
+import { ScheduleTiles } from "./ScheduleTiles";
+import { TaskBox } from "./TaskBox";
+import { BUILTIN_TEMPLATES, TemplatesPanel } from "./TemplatesPanel";
+import { t } from "../../i18n";
 
-/** Tasks, the ones that start on a schedule, and saved templates — one page, three views. */
-function ViewTabs({ value, onChange }: { value: View; onChange: (v: View) => void }) {
-  const tabs: { id: View; label: string }[] = [
-    { id: "tasks", label: t("المهام") },
-    { id: "schedules", label: t("المجدولة") },
-    { id: "templates", label: t("القوالب") },
-  ];
-  return (
-    <div ref={roving} className="mb-5 inline-flex gap-1 rounded-full p-1" style={{ background: "var(--color-surface)" }} role="tablist" aria-label={t("عرض")}>
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          role="tab"
-          aria-selected={value === tab.id}
-          onClick={() => onChange(tab.id)}
-          className="relative rounded-full px-4 py-1.5 text-sm transition-colors"
-          style={{ color: value === tab.id ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
-        >
-          {value === tab.id && (
-            <motion.span
-              layoutId="tasks-view"
-              className="absolute inset-0 rounded-full"
-              style={{ background: "var(--color-inverse)" }}
-              transition={snappy}
-            />
-          )}
-          <span className="relative">{tab.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
+const NO_TASKS: TaskSummary[] = [];
+const NO_MODELS: LlmModel[] = [];
+/** How many running tasks have their steps followed at once. */
+const WATCHED = 5;
 
-const FILTERS: Filter[] = ["all", "active", "planned", "queued", "completed", "failed"];
+type Ended = "all" | "ok" | "bad";
 
-function matchesFilter(task: TaskSummary, filter: Filter): boolean {
-  if (filter === "all") return true;
-  if (filter === "active") return task.status === "running" || task.status === "pending";
-  if (filter === "planned") return task.status === "planned";
-  if (filter === "queued") return task.status === "queued";
-  if (filter === "completed") return task.status === "completed";
-  return task.status === "failed" || task.status === "cancelled";
+// What's written stays while the app is open: leaving for a moment loses nothing.
+let kept: TaskDraft = blankDraft();
+
+/** Waiting for the user, then running, then in line. */
+const turn = (x: TaskSummary) => (x.needs_approval || x.status === "planned" ? 0 : x.status === "queued" ? 2 : 1);
+
+/** Where things stand, in a few words. */
+function standing(live: TaskSummary[], any: boolean): string {
+  const asks = live.filter((x) => x.needs_approval).length;
+  if (asks) return asks === 1 ? t("في وحدة ناطرة إذنك") : t("{0} ناطرين إذنك", { 0: asks });
+  if (live.some((x) => x.status === "planned")) return t("في خطة ناطرة موافقتك");
+  if (live.length) return live.length === 1 ? t("في وحدة عم تشتغل") : t("{0} عم يشتغلوا", { 0: live.length });
+  return any ? t("كل شي خالص") : t("شو بدك رفيق يعمل؟");
 }
 
 export function TasksPage() {
   const navigate = useNavigate();
-  // `?new=1` (from Ctrl+K) opens the new-task form; the flag then leaves the URL.
   const [params, setParams] = useSearchParams();
-  const askedNew = params.get("new") === "1";
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
-  const [models, setModels] = useState<LlmModel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [composing, setComposing] = useState(false);
-  useEffect(() => {
-    if (!askedNew) return;
-    setComposing(true);
-    setParams((p) => {
-      p.delete("new");
-      return p;
-    }, { replace: true });
-  }, [askedNew, setParams]);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const { search: query } = useLocation();
-  const [view, setView] = useState<View>(() => {
-    const wanted = new URLSearchParams(query).get("view");
-    return wanted === "schedules" || wanted === "templates" ? wanted : "tasks";
-  });
   const workspaceId = useCurrentWorkspaceId();
-  const [seed, setSeed] = useState<TemplateSeed | null>(null);
-  const [cursor, setCursor] = useState(-1);
-  const cursorRef = useRef(cursor);
-  cursorRef.current = cursor;
-  const searchRef = useRef<HTMLInputElement>(null);
-  const menu = useElementMenu();
+  // The shell asks for the tasks every few seconds (it says when one finishes); the page
+  // reads the same list, so a status moves here at the same moment.
+  const tasksList = useCell(tasksCell);
+  const modelsList = useCell(modelsCell);
+  const tasks = useMemo(() => inWorkspace(tasksList.data, workspaceId) ?? NO_TASKS, [tasksList.data, workspaceId]);
+  const models = modelsList.data ?? NO_MODELS;
+  const usable = useMemo(() => models.filter((m) => m.verify_ok !== false), [models]);
+  const modelOf = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
 
-  const refresh = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setRefreshing(true);
-    try {
-      setTasks(await listTasks(workspaceId));
-    } catch {
-      // The poller tries again in a few seconds — no need to shout at the user.
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [workspaceId]);
+  const [draft, setDraft] = useState(kept);
+  const patch = useCallback((change: Partial<TaskDraft>) => setDraft((d) => ({ ...d, ...change })), []);
+  useEffect(() => {
+    kept = draft;
+  }, [draft]);
+  const [cheer, setCheer] = useState(0);
+  const [templates, setTemplates] = useState(false);
+  const [ended, setEnded] = useState<Ended>("all");
+  const [search, setSearch] = useState("");
+  const [cursor, setCursor] = useState(-1);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  /** Something ready for the box: it's put in, and the words are at hand. */
+  const fill = useCallback((change: Partial<TaskDraft>) => {
+    setDraft((d) => ({ ...d, ...change }));
+    requestAnimationFrame(() => {
+      const el = box.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+      el?.closest(".home")?.scrollIntoView({ block: "start" });
+    });
+  }, []);
+
+  // Links from elsewhere: ?new=1 (Ctrl+K), ?view=schedules and ?view=templates.
+  const [asked, view] = [params.get("new") === "1", params.get("view")];
+  useEffect(() => {
+    if (!asked && !view) return;
+    if (asked) fill({ when: "now", editing: null });
+    if (view === "schedules") setDraft((d) => (d.when === "now" ? { ...d, when: "time" } : d));
+    if (view === "templates") setTemplates(true);
+    setParams(
+      (p) => {
+        p.delete("new");
+        p.delete("view");
+        return p;
+      },
+      { replace: true },
+    );
+  }, [asked, view, setParams, fill]);
 
   usePageMenu(() => [
-    { id: "new-task", label: t("مهمة جديدة"), onSelect: () => setComposing(true), disabled: models.length === 0 },
-    { id: "refresh", label: t("حدّث القائمة"), onSelect: () => void refresh(true) },
+    { id: "new-task", label: t("مهمة جديدة"), onSelect: () => fill({ when: "now", editing: null }), disabled: usable.length === 0 },
+    { id: "refresh", label: t("حدّث القائمة"), onSelect: () => void Promise.all([tasksList.refresh(), modelsList.refresh()]) },
     { id: "search", label: t("دوّر بالمهام"), onSelect: () => searchRef.current?.focus() },
     { id: "chat", label: t("روح للمحادثات"), onSelect: () => navigate("/chat") },
   ]);
 
+  // "5 minutes ago" keeps counting while the page is open.
+  const [, tick] = useState(0);
   useEffect(() => {
-    listModels()
-      .then(setModels)
-      .catch(() => setModels([]));
-    void refresh();
-    // Statuses move on their own: queued tasks start, chat-created tasks show up.
-    const id = setInterval(() => void quietly(() => refresh()), 3000);
+    const id = setInterval(() => tick((n) => n + 1), 60_000);
     return () => clearInterval(id);
-  }, [refresh]);
+  }, []);
 
-  const usable = models.filter((m) => m.verify_ok !== false);
-  const modelOf = (id: string) => models.find((m) => m.id === id);
-
-  const counts = useMemo(
-    () =>
-      Object.fromEntries(FILTERS.map((f) => [f, tasks.filter((t) => matchesFilter(t, f)).length])) as Record<
-        Filter,
-        number
-      >,
-    [tasks],
-  );
-
-  const visible = useMemo(() => {
+  const live = useMemo(() => tasks.filter(isLive).sort((a, b) => turn(a) - turn(b)), [tasks]);
+  const over = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tasks.filter(
-      (t) =>
-        matchesFilter(t, filter) &&
-        (!q || [t.title, t.working_dir].some((v) => String(v ?? "").toLowerCase().includes(q))),
-    );
-  }, [tasks, filter, search]);
+    return tasks
+      .filter((x) => !isLive(x) && (ended === "all" || (x.status === "completed") === (ended === "ok")) && (!q || [x.title, x.working_dir, modelOf.get(x.model_id)?.name].some((v) => String(v ?? "").toLowerCase().includes(q))))
+      .map((task) => ({ task, at: parseUtc(task.updated_at).getTime() }))
+      .sort((a, b) => b.at - a.at)
+      .map(({ task }) => task);
+  }, [tasks, ended, search, modelOf]);
+  const { limit, end, reach } = useBatches<HTMLDivElement>(over.length, { key: `${ended} ${search}` });
+  const days = useMemo(() => {
+    const groups: { day: string; from: number; tasks: TaskSummary[] }[] = [];
+    over.slice(0, limit).forEach((task, i) => {
+      const day = dayLabel(task.updated_at);
+      const last = groups[groups.length - 1];
+      if (last?.day === day) last.tasks.push(task);
+      else groups.push({ day, from: i, tasks: [task] });
+    });
+    return groups;
+  }, [over, limit]);
 
   async function removeTask(id: string) {
-    setConfirming(null);
-    setTasks((prev) => prev.filter((t) => t.id !== id));
-    await deleteTask(id).catch(() => undefined);
+    const without = (list: TaskSummary[] | undefined) => (list ?? []).filter((x) => x.id !== id);
+    tasksCell.set(without);
+    try {
+      await deleteTask(id);
+      tasksCell.set(without);
+    } catch (e) {
+      notifyFailed(t("ما قدرت أحذف"), e);
+      void tasksList.refresh();
+    }
   }
 
   /** Runs the same request again — the usual answer to a task that failed or drifted. */
   async function rerun(task: TaskSummary) {
-    const full = await getTask(task.id);
-    if (!full) return;
-    const fresh = await createTask({
-      title: full.title,
-      prompt: full.prompt,
-      modelId: full.model_id,
-      workingDir: full.working_dir ?? undefined,
-      attachmentIds: (full.attachments ?? []).map((a) => a.id),
-    });
-    navigate(`/tasks/${fresh.id}`);
+    try {
+      const full = await getTask(task.id);
+      if (!full) throw new Error(t("المهمة مش موجودة، يمكن انحذفت."));
+      const fresh = await createTask({
+        title: full.title,
+        prompt: full.prompt,
+        modelId: full.model_id,
+        workingDir: full.working_dir ?? undefined,
+        attachmentIds: (full.attachments ?? []).map((a) => a.id),
+        mode: full.mode ?? "auto",
+        workspaceId: full.workspace_id ?? null,
+      });
+      tasksCell.set((list) => [fresh, ...(list ?? []).filter((x) => x.id !== fresh.id)]);
+      box.current?.closest(".home")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    } catch (e) {
+      notifyFailed(t("ما قدرت أشغّلها من جديد"), e);
+    }
   }
 
-  // ↑/↓ walk the list and Enter opens — the list gets long after a few days of work.
-  // Bound to the window so it works without clicking the page first; typing in the search
-  // box keeps its own arrows, and Escape there hands focus back to the list.
+  // One object for every row, so a row is drawn again only for its own changes.
+  const latest = useRef({ removeTask, rerun, navigate });
+  useLayoutEffect(() => {
+    latest.current = { removeTask, rerun, navigate };
+  });
+  const acts = useMemo<RowActs>(
+    () => ({
+      open: (id) => void latest.current.navigate(`/tasks/${id}`),
+      rerun: (task) => void latest.current.rerun(task),
+      remove: (id) => void latest.current.removeTask(id),
+    }),
+    [],
+  );
+
+  // ↑/↓ walk the list and Enter opens — the list gets long after a few days of work. Bound to
+  // the window so it works without clicking the page first; a box being typed in keeps its own
+  // arrows, and Escape there hands the keys back to the list.
+  const count = live.length + over.length;
+  const keys = useRef({ cursor, live, over });
+  useLayoutEffect(() => {
+    keys.current = { cursor, live, over };
+  });
+  const listed = draft.when === "now" && !templates;
   useEffect(() => {
+    if (!listed || !count) return;
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      const typing = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
-      if (typing && event.key !== "Escape") return;
-      if (visible.length === 0) return;
-
+      const typing = Boolean(target?.closest("input, textarea, select, [contenteditable=true]"));
+      if (event.defaultPrevented || (typing && event.key !== "Escape")) return;
+      // A focused button or an open dialog keeps its own keys.
+      if (target?.closest('[role="dialog"], [role="menu"], [role="tablist"], [role="radiogroup"]')) return;
+      if (event.key === "Enter" && target?.closest("button, a")) return;
+      const at = keys.current.cursor;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const step = event.key === "ArrowDown" ? 1 : -1;
-        setCursor((c) => {
-          const next = c < 0 ? (step > 0 ? 0 : visible.length - 1) : c + step;
-          return Math.max(0, Math.min(visible.length - 1, next));
-        });
-      } else if (event.key === "Enter" && cursorRef.current >= 0) {
+        setCursor(Math.max(0, Math.min(count - 1, at < 0 ? (step > 0 ? 0 : count - 1) : at + step)));
+      } else if (event.key === "Enter" && at >= 0) {
         event.preventDefault();
-        navigate(`/tasks/${visible[cursorRef.current].id}`);
+        const { live, over } = keys.current;
+        const task = live[at] ?? over[at - live.length];
+        if (task) acts.open(task.id);
       } else if (event.key === "Escape") {
         if (typing) target?.blur();
         setCursor(-1);
@@ -218,311 +223,158 @@ export function TasksPage() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [visible, navigate]);
+  }, [listed, count, acts]);
 
-  // Keep the keyboard cursor on screen as it walks past the fold.
+  // Keep the keyboard cursor on screen as it walks past the fold (drawing that far first).
+  if (cursor - live.length >= limit) reach(cursor - live.length);
   useEffect(() => {
-    if (cursor < 0) return;
-    document.querySelector(`[data-task-row="${cursor}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [cursor]);
+    if (cursor >= 0) document.querySelector(`[data-task-row="${cursor}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [cursor, limit]);
 
+  const noModel = Boolean(modelsList.data) && usable.length === 0;
   return (
-    <div className="mx-auto max-w-4xl px-6 py-8">
-      <PageHeader
-        title={t("المهام")}
-        scene="tasks"
-        description={t("المهام بتشتغل بالتوازي، إلا اللي بتعدّل نفس الملفات فبتاخد دورها. فيك تضيف كتير مهام، أو تبعت خطة بالمحادثة ورفيق بيقسمها لمهام.")}
-        actions={
-          <>
-            <RefreshButton spinning={refreshing} onClick={() => void refresh(true)} />
-            {!composing && (
-              <Button
-                variant="accent"
-                onClick={() => setComposing(true)}
-                disabled={usable.length === 0}
-                title={usable.length === 0 ? t("أضف نموذج شغّال أولاً") : undefined}
-              >
-                <PlusIcon className="h-4 w-4" />
-                {t("مهمة جديدة")}
-              </Button>
-            )}
-          </>
-        }
+    <div className="home home-slim">
+      <div className="home-top">
+        <PageScene person={draft.when === "now" ? "tasks" : "schedule"} writing={draft.text.trim().length > 0} cheer={cheer} />
+        <h1 className="home-title">
+          {t("المهام.")}
+          <br />
+          <span style={{ color: "var(--color-ink-muted)" }}>{standing(live, tasks.length > 0)}</span>
+        </h1>
+        <BoxTabs<When>
+          tabs={[
+            { id: "now", label: t("هلق"), Icon: BoltIcon },
+            { id: "time", label: t("بموعد"), Icon: ClockIcon },
+            { id: "event", label: t("لما يصير شي"), Icon: EyeIcon },
+          ]}
+          value={draft.when}
+          onChange={(when) => patch({ when })}
+          label={t("متى؟")}
+          controls="tasks-list"
+        />
+      </div>
+
+      <TaskBox
+        ref={box}
+        models={usable}
+        draft={draft}
+        patch={patch}
+        onTemplates={() => setTemplates(true)}
+        onCancel={() => setDraft({ ...blankDraft(), when: draft.when })}
+        onSent={() => {
+          // How it starts stays as it was picked; the words and the place are for the next one.
+          setDraft((d) => ({ ...(d.editing ? blankDraft() : d), when: d.when, text: "", title: "", folder: undefined, editing: null }));
+          setCheer((n) => n + 1);
+        }}
       />
 
-      <ViewTabs value={view} onChange={setView} />
+      <div id="tasks-list" role="tabpanel" aria-label={t("المهام")}>
+        {modelsList.error && !modelsList.data && <LoadFailed className="mt-4" text={t("ما قدرت أحمّل النماذج.")} error={modelsList.error} onRetry={() => void modelsList.refresh()} />}
+        {noModel && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm" style={{ background: "var(--color-surface)" }}>
+            <span className="min-w-48 flex-1">{t("أضف نموذج شغّال من صفحة النماذج، وبعدين ابدأ أول مهمة.")}</span>
+            <Button variant="accent" onClick={() => navigate("/models")}>
+              {t("روح للنماذج")}
+            </Button>
+          </div>
+        )}
 
-      {view === "tasks" && tasks.length > 0 && <TaskNumbers counts={counts} total={tasks.length} />}
+        {draft.when !== "now" ? (
+          <ScheduleTiles key={draft.when} events={draft.when === "event"} onDraft={fill} />
+        ) : tasksList.loading ? (
+          <div className="mt-6 flex flex-col gap-2" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[62px] !rounded-2xl" />
+            ))}
+          </div>
+        ) : tasksList.error && !tasksList.data ? (
+          <LoadFailed className="mt-6" text={t("ما قدرت أحمّل المهام.")} error={tasksList.error} onRetry={() => void tasksList.refresh()} />
+        ) : tasks.length === 0 ? (
+          <section>
+            <h2 className="mb-3 mt-7 text-base font-bold">{t("أفكار للبداية")}</h2>
+            <Ideas ideas={BUILTIN_TEMPLATES.map((x) => x.name)} Icon={TasksIcon} onPick={(i) => fill({ title: BUILTIN_TEMPLATES[i].name, text: BUILTIN_TEMPLATES[i].prompt })} />
+          </section>
+        ) : (
+          <>
+            {live.length > 0 && (
+              <ul className="live-tasks">
+                {live.map((task, i) => (
+                  <LiveTask key={task.id} task={task} index={i} model={modelOf.get(task.model_id)} focused={i === cursor} watch={i < WATCHED} acts={acts} />
+                ))}
+              </ul>
+            )}
+            {tasks.length > live.length && (
+              <section>
+                <div className="mt-7 flex flex-wrap items-center gap-2">
+                  <h2 className="me-auto text-base font-bold">{t("اللي خلص")}</h2>
+                  <div className="on-page">
+                    <Segments<Ended>
+                      label={t("اللي خلص")}
+                      value={ended}
+                      onChange={(id) => {
+                        setEnded(id);
+                        setCursor(-1);
+                      }}
+                      options={[
+                        { id: "all", label: t("الكل") },
+                        { id: "ok", label: t("زبطت") },
+                        { id: "bad", label: t("ما زبطت") },
+                      ]}
+                    />
+                  </div>
+                  <label className="find">
+                    <SearchIcon className="h-4 w-4 shrink-0" />
+                    <input
+                      ref={searchRef}
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.currentTarget.value);
+                        setCursor(-1);
+                      }}
+                      placeholder={t("دوّر")}
+                      aria-label={t("دوّر بالمهام")}
+                      dir={fieldDir(search)}
+                    />
+                    {search && (
+                      <button type="button" onClick={() => setSearch("")} aria-label={t("مسح")}>
+                        <XIcon className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </label>
+                </div>
+                {over.length === 0 ? (
+                  <p className="py-12 text-center text-sm" style={{ color: "var(--color-ink-muted)" }}>
+                    {t("ما في مهام مطابقة.")}
+                  </p>
+                ) : (
+                  days.map((group) => (
+                    <div key={group.day}>
+                      <h3 className="line-day">{group.day}</h3>
+                      <ul className="lines">
+                        {group.tasks.map((task, i) => {
+                          const index = live.length + group.from + i;
+                          return <DoneTask key={task.id} task={task} index={index} model={modelOf.get(task.model_id)} focused={index === cursor} acts={acts} />;
+                        })}
+                      </ul>
+                    </div>
+                  ))
+                )}
+                <div ref={end} aria-hidden />
+              </section>
+            )}
+          </>
+        )}
+      </div>
 
-      {view === "schedules" && <SchedulesPanel models={models} />}
-      {view === "templates" && (
+      <PageDialog open={templates} onClose={() => setTemplates(false)} title={t("القوالب")}>
         <TemplatesPanel
           models={models}
           onUse={(seed) => {
-            setSeed(seed);
-            setView("tasks");
-            setComposing(true);
+            setTemplates(false);
+            fill({ when: "now", editing: null, title: seed.title, text: seed.prompt, ...(seed.model_id ? { modelId: seed.model_id } : {}), ...(seed.working_dir ? { folder: seed.working_dir } : {}) });
           }}
         />
-      )}
-
-      {view === "tasks" && (<>
-      <Reveal open={composing}>
-        <NewTaskForm
-          key={seed ? `${seed.title}-${seed.prompt.length}` : "blank"}
-          models={models}
-          initial={seed}
-          onCancel={() => {
-            setComposing(false);
-            setSeed(null);
-          }}
-          onCreated={(task) => {
-            setComposing(false);
-            setSeed(null);
-            navigate(`/tasks/${task.id}`);
-          }}
-        />
-      </Reveal>
-
-      {tasks.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          {FILTERS.filter((f) => f === "all" || counts[f] > 0).map((f) => (
-            <button
-              key={f}
-              onClick={() => {
-                setFilter(f);
-                setCursor(-1);
-              }}
-              className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors"
-              style={{
-                borderColor: filter === f ? "var(--color-inverse)" : "var(--color-border)",
-                background: filter === f ? "var(--color-inverse)" : "transparent",
-                color: filter === f ? "var(--color-on-inverse)" : "var(--color-ink-muted)",
-              }}
-            >
-              {statusFilterLabel(f)}
-              <span className="num">{counts[f]}</span>
-            </button>
-          ))}
-
-          <div
-            className="flex min-w-40 flex-1 items-center gap-2 rounded-full px-3.5"
-            style={{ background: "var(--color-surface)" }}
-          >
-            <SearchIcon className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
-            <input
-              ref={searchRef}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.currentTarget.value);
-                setCursor(-1);
-              }}
-              placeholder={t("دوّر بمهامك…")}
-              className="w-full bg-transparent py-1.5 text-xs outline-none"
-              style={{ color: "var(--color-ink)" }}
-              dir={fieldDir(search)}
-            />
-            {search && (
-              <button onClick={() => setSearch("")} aria-label={t("مسح")} style={{ color: "var(--color-ink-muted)" }}>
-                <XIcon className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex flex-col gap-2">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-[62px] rounded-2xl" />
-          ))}
-        </div>
-      ) : tasks.length === 0 && !composing ? (
-        <EmptyState
-          scene="tasks"
-          text={
-            usable.length === 0
-              ? t("أضف نموذج شغّال من صفحة النماذج، وبعدين ابدأ أول مهمة.")
-              : t("ما في مهام لسا. ابدأ أول مهمة واختار المجلد اللي بدك رفيق يشتغل فيه.")
-          }
-          action={
-            usable.length === 0 ? (
-              <Button onClick={() => navigate("/models")}>{t("روح للنماذج")}</Button>
-            ) : (
-              <Button onClick={() => setComposing(true)}>{t("مهمة جديدة")}</Button>
-            )
-          }
-        />
-      ) : visible.length === 0 ? (
-        <p className="py-12 text-center text-sm" style={{ color: "var(--color-ink-muted)" }}>
-          {t("ما في مهام مطابقة.")}
-        </p>
-      ) : (
-        <motion.ul variants={listContainer} initial="hidden" animate="show" className="flex flex-col overflow-hidden rounded-2xl" style={{ background: "var(--color-surface)" }}>
-          <AnimatePresence initial={false}>
-            {visible.map((task, index) => {
-              const running = task.status === "running" || task.status === "pending";
-              const model = modelOf(task.model_id);
-              const focused = index === cursor;
-              return (
-                <motion.li
-                  key={task.id}
-                  variants={listItem}
-                  exit="exit"
-                  layout="position"
-                  className="group relative border-b last:border-b-0"
-                  style={{ borderColor: "var(--color-border)" }}
-                  data-task-row={index}
-                  onMouseLeave={() => confirming === task.id && setConfirming(null)}
-                  onContextMenu={menu(() => [
-                    { id: "open", label: t("افتح المهمة"), onSelect: () => navigate(`/tasks/${task.id}`) },
-                    { id: "rerun", label: t("شغّلها من جديد"), onSelect: () => void rerun(task) },
-                    { id: "copy", label: t("انسخ العنوان"), onSelect: () => void navigator.clipboard.writeText(task.title) },
-                    { id: "delete", label: t("احذف المهمة"), onSelect: () => void removeTask(task.id), danger: true },
-                  ])}
-                >
-                  <RowDelete
-                    confirming={confirming === task.id}
-                    running={running}
-                    onClick={() => (confirming === task.id ? void removeTask(task.id) : setConfirming(task.id))}
-                  />
-
-                  <motion.button
-                    whileTap={{ scale: 0.99 }}
-                    transition={snappy}
-                    onClick={() => navigate(`/tasks/${task.id}`)}
-                    onMouseEnter={() => setCursor(-1)}
-                    className={`relative flex w-full items-center justify-between gap-4 overflow-hidden px-4 py-3 text-start transition-[background-color,padding] hover:bg-[var(--color-surface-2)] ${
-                      confirming === task.id ? "pe-24" : "pe-12"
-                    }`}
-                    style={{
-                      background: focused ? "var(--color-surface-2)" : "transparent",
-                      boxShadow: focused ? "inset 0 0 0 1.5px var(--color-ink-muted)" : undefined,
-                    }}
-                  >
-                    {running && <RunningLine />}
-
-                    <StatusStripe color={STATUS_COLOR[task.status]} />
-
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium" dir="auto">
-                        {task.title}
-                      </span>
-                      <span
-                        className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-                        style={{ color: "var(--color-ink-muted)" }}
-                      >
-                        <span className="flex items-center gap-1">
-                          {model && <BrandMark provider={model.provider} className="h-3 w-3" />}
-                          {model?.name ?? task.model_id}
-                        </span>
-                        {task.working_dir && (
-                          <span className="flex items-center gap-1" title={task.working_dir}>
-                            <FolderIcon className="h-3.5 w-3.5" />
-                            {folderName(task.working_dir)}
-                          </span>
-                        )}
-                        {task.attachments && task.attachments.length > 0 && (
-                          <span className="flex items-center gap-1">
-                            <PaperclipIcon className="h-3.5 w-3.5" />
-                            {task.attachments.length}
-                          </span>
-                        )}
-                        {task.origin?.chat_id && (
-                          <span className="flex items-center gap-1">
-                            <ChatIcon className="h-3.5 w-3.5" />
-                            {t("من المحادثة")}
-                          </span>
-                        )}
-                        <span>{timeAgo(task.created_at)}</span>
-                      </span>
-                    </span>
-
-                    <span className="flex shrink-0 items-center gap-2">
-                      <AnimatePresence>
-                        {task.needs_approval && (
-                          <motion.span
-                            initial={{ opacity: 0, scale: 0.6 }}
-                            animate={{ opacity: 1, scale: [1, 1.06, 1] }}
-                            exit={{ opacity: 0, scale: 0.6 }}
-                            transition={{ scale: { duration: 1.6, repeat: Infinity, ease: "easeInOut" } }}
-                            className="flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium"
-                            style={{
-                              background: "color-mix(in oklch, var(--color-pending) 18%, transparent)",
-                              color: "var(--color-pending)",
-                            }}
-                          >
-                            <ShieldIcon className="h-3.5 w-3.5" />
-                            {t("بدها إذنك")}
-                          </motion.span>
-                        )}
-                      </AnimatePresence>
-                      <StatusPill status={task.status as TaskStatus} />
-                    </span>
-                  </motion.button>
-                </motion.li>
-              );
-            })}
-          </AnimatePresence>
-        </motion.ul>
-      )}
-      </>)}
+      </PageDialog>
     </div>
-  );
-}
-
-/** Running / waiting / done / stopped as big numbers, the running one inverted. */
-function TaskNumbers({ counts, total }: { counts: Record<Filter, number>; total: number }) {
-  const settled = counts.completed + counts.failed;
-  const cells: { label: string; value: number; tone: "inverse" | "default" }[] = [
-    { label: t("عم تشتغل"), value: counts.active, tone: "inverse" },
-    { label: t("بالدور"), value: counts.queued, tone: "default" },
-    { label: t("خلصت"), value: counts.completed, tone: "default" },
-    { label: t("وقفت"), value: counts.failed, tone: "default" },
-  ];
-  return (
-    <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {cells.map((cell) => (
-        <Block key={cell.label} tone={cell.tone} className="flex flex-col gap-2">
-          <BracketLabel tone={cell.tone === "inverse" ? "inverse" : "muted"}>{cell.label}</BracketLabel>
-          <BigNumber value={cell.value} size={34} />
-          {cell.tone === "inverse" && <LedBar value={total ? settled / total : 0} tone="inverse" segments={10} label={t("المهام اللي خلصت")} />}
-        </Block>
-      ))}
-    </div>
-  );
-}
-
-/** A line that keeps moving while a task runs — the row's own heartbeat. */
-function RunningLine() {
-  return (
-    <motion.span
-      className="absolute inset-x-0 top-0 h-0.5"
-      style={{ background: "linear-gradient(90deg, transparent, var(--color-ink), transparent)" }}
-      animate={{ x: ["-60%", "160%"] }}
-      transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-    />
-  );
-}
-
-function RowDelete({ confirming, running, onClick }: { confirming: boolean; running: boolean; onClick: () => void }) {
-  return (
-    <motion.button
-      onClick={onClick}
-      whileTap={{ scale: 0.92 }}
-      transition={snappy}
-      aria-label={confirming ? t("تأكيد الحذف") : t("حذف المهمة")}
-      title={confirming ? (running ? t("المهمة شغّالة — رح توقف وتنحذف") : t("اضغط مرة ثانية للحذف")) : t("حذف")}
-      className={`absolute end-3 top-1/2 z-10 flex -translate-y-1/2 items-center gap-1 rounded-full px-2 py-1.5 text-xs font-medium transition-opacity ${
-        confirming ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
-      }`}
-      style={{
-        background: confirming ? "var(--color-danger)" : "transparent",
-        color: confirming ? "white" : "var(--color-ink-muted)",
-      }}
-    >
-      <TrashIcon className="h-3.5 w-3.5" />
-      {confirming && <span>{t("حذف؟")}</span>}
-    </motion.button>
   );
 }

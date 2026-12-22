@@ -37,11 +37,11 @@ SOFTWARE.
 
 ## EasyUI
 
-The components in `apps/desktop/src/components/easy/` (gooey menu, breadcrumb, typewriter
-button, airport matrix clock, skeleton, not-found and rainbow button) are adapted from EasyUI —
+The components in `apps/desktop/src/components/easy/` (breadcrumb, typewriter
+button, airport matrix clock, skeleton and rainbow button) are adapted from EasyUI —
 <https://easyui.site>, <https://github.com/Surajmaurya1/easyui>. Rafiq's changes: its theme
 tokens, right-to-left layout, labels in Arabic, English and Russian, Arabic city names beside
-the clock, an error screen built on the not-found page, and options with icons in the menu.
+the clock, and options with icons in the menu.
 
 ```
 MIT License
@@ -91,6 +91,32 @@ The motion page's 3D layers (`apps/desktop/src/features/motion/engine/three/`) a
 [three.js](https://threejs.org) and its add-ons (RoomEnvironment, RoundedBoxGeometry,
 GLTFLoader, SVGLoader, BufferGeometryUtils, SkeletonUtils), installed from npm under the MIT
 license — Copyright © 2010-2026 three.js authors. Its license ships with the package.
+
+## Draco
+
+Compressed 3D models are read with Google's [Draco](https://github.com/google/draco) decoder
+(`apps/desktop/public/draco/`, as shipped with three.js), under the Apache License 2.0 —
+<https://www.apache.org/licenses/LICENSE-2.0>.
+
+## Film material
+
+Nothing here ships with Rafiq: it's downloaded when a film asks for it, and each project keeps
+its credits. Skies, models and materials come from [Poly Haven](https://polyhaven.com) (CC0),
+planet maps from [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0),
+spacecraft and photos from NASA (its media guidelines).
+
+## KaTeX, remark-math and rehype-katex
+
+Formulas in replies are drawn with [KaTeX](https://katex.org) (its code, styles and fonts) through
+`remark-math` and `rehype-katex`, installed from npm under the MIT license — Copyright (c)
+2013-2020 Khan Academy and other contributors; Copyright (c) Junyoung Choi.
+Their licenses ship with each package.
+
+## Open Peeps
+
+The hand-drawn people (`apps/desktop/src/assets/people/`) are [Open Peeps](https://www.openpeeps.com)
+by Pablo Stanley, released under CC0, drawn into files with `react-peeps` (MIT, Copyright (c)
+2020-present, Emre Çakır) by `apps/desktop/scripts/people.cjs`.
 
 ## Radix UI primitives
 

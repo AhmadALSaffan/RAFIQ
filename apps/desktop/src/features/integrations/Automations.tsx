@@ -6,8 +6,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { listModels, saveSchedule } from "../../lib/api";
 import type { ScheduleInput } from "../../lib/types";
-import { Button } from "../../components/ui";
-import { ClockIcon, SpinnerIcon } from "../../components/Icons";
+import { SpinnerIcon } from "../../components/Icons";
+import { Row, Section } from "../settings/controls";
 import { notify } from "../../lib/toast";
 import { t } from "../../i18n";
 
@@ -92,26 +92,16 @@ export function Automations() {
   }
 
   return (
-    <section className="mt-10">
-      <h2 className="mb-1 text-sm font-medium">{t("جاهزات")}</h2>
-      <p className="mb-3 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-        {t("مهام مجدولة بتستعمل حساباتك المربوطة — اضغط وحدة وبتنعمل، وبتعدّلها أو توقفها من المهام ← المجدولة.")}
-      </p>
-      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
-        {READY.map((ready) => (
-          <div key={ready.id} className="flex flex-col gap-2 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-            <span className="text-sm font-bold">{ready.title}</span>
-            <span className="flex items-center gap-1 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-              <ClockIcon className="h-3.5 w-3.5" />
-              {ready.when}
-            </span>
-            <Button variant="ghost" className="mt-auto self-start px-2.5 py-1 text-xs" disabled={busy !== null} onClick={() => void make(ready)}>
-              {busy === ready.id && <SpinnerIcon className="h-3.5 w-3.5" />}
-              {t("فعّلها")}
-            </Button>
-          </div>
-        ))}
-      </div>
-    </section>
+    <Section title={t("جاهزات")}>
+      <p className="set-note !pt-0">{t("مهام مجدولة بتستعمل حساباتك المربوطة — اضغط وحدة وبتنعمل، وبتعدّلها أو توقفها من المهام ← المجدولة.")}</p>
+      {READY.map((ready) => (
+        <Row key={ready.id} label={ready.title} hint={ready.when}>
+          <button type="button" className="tap tap-text tap-field" disabled={busy !== null} onClick={() => void make(ready)}>
+            {busy === ready.id && <SpinnerIcon className="h-3.5 w-3.5" />}
+            {t("فعّلها")}
+          </button>
+        </Row>
+      ))}
+    </Section>
   );
 }

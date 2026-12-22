@@ -46,6 +46,14 @@ export async function setModelAccount(id: string, accountId: string): Promise<Ll
   });
 }
 
+/** A new key for an agent; saved only if it works, and never sent back. */
+export async function setModelKey(id: string, apiKey: string): Promise<LlmModel> {
+  return request<LlmModel>(`/models/${id}/key`, {
+    method: "PUT",
+    body: JSON.stringify({ api_key: apiKey }),
+  });
+}
+
 /** Which agent takes over when this one's provider keeps failing (null = none). */
 export async function setModelFallback(id: string, fallbackId: string | null): Promise<LlmModel> {
   return request<LlmModel>(`/models/${id}/fallback`, {

@@ -28,11 +28,11 @@ export function SmartRouteChip() {
       onClick={toggle}
       aria-pressed={on}
       title={on ? t("المسار الذكي شغّال: الأسئلة البسيطة بتروح للنموذج الرخيص") : t("المسار الذكي مطفي: كل شي بيروح للنموذج اللي اخترته")}
-      className="flex h-8 items-center gap-1 rounded-full px-2 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
-      style={{ color: on ? "var(--color-accent)" : "var(--color-ink-muted)" }}
+      aria-label={t("مسار ذكي")}
+      className="tap"
+      style={on ? { background: "transparent", color: "var(--color-accent)" } : undefined}
     >
-      <BoltIcon className="h-3.5 w-3.5" />
-      {t("مسار ذكي")}
+      <BoltIcon className="h-[18px] w-[18px]" />
     </button>
   );
 }

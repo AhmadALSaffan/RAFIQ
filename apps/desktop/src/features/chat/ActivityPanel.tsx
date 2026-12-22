@@ -46,7 +46,8 @@ export function collectActivity(parts: ChatPart[]): Activity {
   const files = new Map<string, FileActivity>();
   const commands: CommandActivity[] = [];
   for (const part of parts) {
-    if (part.kind !== "tool") continue;
+    // With no folder a written file is a card in the reply itself.
+    if (part.kind !== "tool" || part.file?.loose || part.loose) continue;
     if (WRITES.has(part.tool) && typeof part.args?.path === "string") {
       const path = part.args.path.replace(/\\/g, "/").replace(/^\.\//, "");
       files.delete(path); // a rewrite moves it back to the top
@@ -103,7 +104,7 @@ export function ActivityPanel({
             ))}
           </TabsList>
         </Tabs>
-        <button type="button" onClick={onClose} aria-label={t("سكّر اللوحة")} title={t("سكّر اللوحة")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+        <button type="button" onClick={onClose} aria-label={t("سكّر اللوحة")} title={t("سكّر اللوحة")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
           <XIcon className="h-4 w-4" />
         </button>
       </div>
@@ -199,18 +200,18 @@ function PreviewView({ dir, path, version, running }: { dir: string; path: strin
           <button
             type="button"
             onClick={() => setAsCode((v) => !v)}
-            className="rounded-full px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+            className="rounded-[8px] px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
             style={{ color: "var(--color-ink-muted)" }}
             aria-pressed={asCode}
           >
             {asCode ? t("المعاينة") : t("الكود")}
           </button>
         )}
-        <button type="button" onClick={() => setReload((n) => n + 1)} aria-label={t("حدّث")} title={t("حدّث")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+        <button type="button" onClick={() => setReload((n) => n + 1)} aria-label={t("حدّث")} title={t("حدّث")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
           <RefreshIcon className="h-3.5 w-3.5" />
         </button>
-        <CopyButton value={full} title={t("انسخ المسار")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }} />
-        <button type="button" onClick={() => void revealPath(full)} aria-label={t("افتح مكانه")} title={t("افتح مكانه")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
+        <CopyButton value={full} title={t("انسخ المسار")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }} />
+        <button type="button" onClick={() => void revealPath(full)} aria-label={t("افتح مكانه")} title={t("افتح مكانه")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]" style={{ color: "var(--color-ink-muted)" }}>
           <FolderIcon className="h-3.5 w-3.5" />
         </button>
       </div>

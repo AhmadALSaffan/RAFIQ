@@ -8,12 +8,11 @@
  */
 
 import { useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { downloadBackup, inspectBackup, restoreBackupFile, restoreBackupUpload, saveBackup } from "../../lib/api";
 import { canPickNatively, revealPath } from "../../lib/folders";
-import { easeOutExpo } from "../../lib/motion";
 import type { BackupManifest, RestoreResult } from "../../lib/types";
-import { Button } from "../../components/ui";
+import { Button, Reveal } from "../../components/ui";
+import { Row, Section } from "./controls";
 import { DownloadIcon, UploadIcon } from "../../components/Icons";
 import { locale, t } from "../../i18n";
 
@@ -34,7 +33,7 @@ function message(e: unknown): string {
 
 function ErrorLine({ text }: { text: string }) {
   return (
-    <p className="mt-2 text-xs" style={{ color: "var(--color-danger)" }} role="alert">
+    <p className="set-bad" role="alert">
       {text}
     </p>
   );
@@ -54,17 +53,14 @@ function Counts({ manifest }: { manifest: BackupManifest }) {
     [c.attachments, t("مرفقات")],
   ];
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5">
-      {items.map(([n, label]) => (
-        <span
-          key={label}
-          className="rounded-md px-2 py-0.5 text-xs tabular-nums"
-          style={{ background: "var(--color-surface-2)", color: "var(--color-ink)" }}
-        >
-          {n} <span style={{ color: "var(--color-ink-muted)" }}>{label}</span>
+    <p className="mt-1 text-[13px]">
+      {items.map(([n, label], i) => (
+        <span key={label} className="whitespace-nowrap">
+          {i > 0 && " · "}
+          <span className="num font-semibold">{n}</span> {label}
         </span>
       ))}
-    </div>
+    </p>
   );
 }
 
@@ -147,83 +143,58 @@ export function BackupSection() {
     }
   }
 
-  const card = { borderColor: "transparent", background: "var(--color-surface)" };
   const muted = { color: "var(--color-ink-muted)" };
 
   return (
-    <section className="mb-8">
-      <h2 className="mb-3 text-[17px] font-bold">{t("نسخة احتياطية")}</h2>
-      <div className="flex flex-col gap-2">
-        <div className="rounded-2xl border px-4 py-3" style={card}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">{t("احفظ كل شي بملف واحد")}</p>
-              <p className="mt-0.5 text-xs leading-relaxed" style={muted}>
-                {t("المحادثات والمهام والإعدادات والنماذج والذاكرة والمهارات اللي نزّلتها والمرفقات. المفاتيح وكلمات السر ما بتنحط فيه أبداً.")}
-              </p>
-            </div>
-            <Button onClick={save} disabled={busy !== null}>
-              <DownloadIcon className="h-4 w-4" />
-              {busy === "save" ? t("عم يحفظ…") : t("احفظ نسخة")}
-            </Button>
-          </div>
-          {error?.where === "save" && <ErrorLine text={error.text} />}
-          {saved && (
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <p className="min-w-0 truncate text-xs" style={muted} title={saved}>
-                {t("انحفظت:")}{" "}
-                <span className="font-mono" dir="ltr">
-                  {saved}
-                </span>
-              </p>
-              <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void revealPath(saved)}>
-                {t("افتح المجلد")}
-              </Button>
-            </div>
-          )}
-        </div>
+    <Section title={t("نسخة احتياطية")}>
+      <Row
+        label={t("احفظ كل شي بملف واحد")}
+        hint={t("المحادثات والمهام والإعدادات والنماذج والذاكرة والمهارات اللي نزّلتها والمرفقات. المفاتيح وكلمات السر ما بتنحط فيه أبداً.")}
+        below={
+          <>
+            {error?.where === "save" && <ErrorLine text={error.text} />}
+            {saved && (
+              <div className="flex items-center gap-2">
+                <p className="set-note min-w-0 truncate" title={saved}>
+                  {t("انحفظت:")}{" "}
+                  <span className="font-mono text-xs" dir="ltr">
+                    {saved}
+                  </span>
+                </p>
+                <button type="button" className="tap tap-text" onClick={() => void revealPath(saved)}>
+                  {t("افتح المجلد")}
+                </button>
+              </div>
+            )}
+          </>
+        }
+      >
+        <button type="button" className="tap tap-text tap-field" onClick={() => void save()} disabled={busy !== null}>
+          <DownloadIcon className="h-4 w-4" />
+          {busy === "save" ? t("عم يحفظ…") : t("احفظ نسخة")}
+        </button>
+      </Row>
 
-        <div className="rounded-2xl border px-4 py-3" style={card}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">{t("استرجع من نسخة")}</p>
-              <p className="mt-0.5 text-xs leading-relaxed" style={muted}>
-                {t("بيستبدل كل بياناتك الحالية بالي بالنسخة — وقبلها رفيق بيحفظ نسخة من الحالية، فما في شي بيضيع.")}
-              </p>
-            </div>
-            <Button variant="ghost" onClick={() => void pickRestore()} disabled={busy !== null}>
-              <UploadIcon className="h-4 w-4" />
-              {busy === "read" ? t("عم يقرأ…") : t("اختار ملف")}
-            </Button>
-            <input ref={fileInput} type="file" accept=".zip" hidden onChange={(e) => uploaded(e.target.files?.[0])} />
-          </div>
-
-          <AnimatePresence initial={false}>
-            {pending && (
-              <motion.div
-                key="confirm"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.25, ease: easeOutExpo }}
-                className="overflow-hidden"
-              >
-                <div
-                  className="mt-3 rounded-lg border px-3 py-3"
-                  style={{ borderColor: "var(--color-danger)", background: "color-mix(in oklch, var(--color-danger) 6%, transparent)" }}
-                >
-                  <p className="text-sm font-medium">{t("استبدل بياناتك بهالنسخة؟")}</p>
+      <Row
+        label={t("استرجع من نسخة")}
+        hint={t("بيستبدل كل بياناتك الحالية بالي بالنسخة — وقبلها رفيق بيحفظ نسخة من الحالية، فما في شي بيضيع.")}
+        below={
+          <>
+            <Reveal open={pending !== null}>
+              {pending && (
+                <div className="set-sheet" data-danger>
+                  <p className="set-name">{t("استبدل بياناتك بهالنسخة؟")}</p>
                   <p className="mt-0.5 truncate text-xs" style={muted} title={pending.name} dir="ltr">
                     {pending.name}
                   </p>
-                  {pending.manifest ? (
+                  {pending.manifest && (
                     <>
                       <p className="mt-2 text-xs" style={muted}>
                         {t("انعملت {0} · رفيق {1}", { 0: when(pending.manifest.created_at), 1: pending.manifest.version })}
                       </p>
                       <Counts manifest={pending.manifest} />
                     </>
-                  ) : null}
+                  )}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button variant="danger" onClick={() => void confirm()} disabled={busy !== null}>
                       {busy === "restore" ? t("عم يسترجع…") : t("استبدل بياناتي")}
@@ -233,48 +204,44 @@ export function BackupSection() {
                     </Button>
                   </div>
                 </div>
-              </motion.div>
-            )}
-
-            {restored && (
-              <motion.div
-                key="done"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.25, ease: easeOutExpo }}
-                className="overflow-hidden"
-              >
-                <div
-                  className="mt-3 rounded-xl px-3 py-3"
-                  style={{ background: "color-mix(in oklch, var(--color-success) 12%, var(--color-surface))" }}
-                >
-                  <p className="text-sm font-medium">{t("رجعت بياناتك.")}</p>
+              )}
+            </Reveal>
+            <Reveal open={restored !== null}>
+              {restored && (
+                <div className="set-sheet">
+                  <p className="set-name" style={{ color: "var(--color-success)" }}>
+                    {t("رجعت بياناتك.")}
+                  </p>
                   <Counts manifest={restored.manifest} />
                   {restored.missing_secrets > 0 && (
-                    <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--color-ink)" }}>
+                    <p className="set-note mt-2" style={{ color: "var(--color-ink)" }}>
                       {t("{0} من النماذج والحسابات بدها مفتاحها من جديد — النسخة ما بتحمل مفاتيح. افتحها من صفحة النماذج أو الحسابات.", {
                         0: String(restored.missing_secrets),
                       })}
                     </p>
                   )}
-                  <p className="mt-2 truncate text-[11px]" style={muted} title={restored.safety_copy}>
+                  <p className="set-note mt-2 truncate" title={restored.safety_copy}>
                     {t("البيانات اللي كانت قبل انحفظت هون:")}{" "}
-                    <span className="font-mono" dir="ltr">
+                    <span className="font-mono text-xs" dir="ltr">
                       {restored.safety_copy}
                     </span>
                   </p>
-                  <div className="mt-3">
-                    <Button onClick={() => window.location.reload()}>{t("أعد تحميل التطبيق")}</Button>
-                  </div>
+                  <Button className="mt-3" onClick={() => window.location.reload()}>
+                    {t("أعد تحميل التطبيق")}
+                  </Button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {error?.where === "restore" && <ErrorLine text={error.text} />}
-        </div>
-      </div>
-    </section>
+              )}
+            </Reveal>
+            {error?.where === "restore" && <ErrorLine text={error.text} />}
+          </>
+        }
+      >
+        <button type="button" className="tap tap-text tap-field" onClick={() => void pickRestore()} disabled={busy !== null}>
+          <UploadIcon className="h-4 w-4" />
+          {busy === "read" ? t("عم يقرأ…") : t("اختار ملف")}
+        </button>
+        <input ref={fileInput} type="file" accept=".zip" hidden onChange={(e) => uploaded(e.target.files?.[0])} />
+      </Row>
+    </Section>
   );
 }

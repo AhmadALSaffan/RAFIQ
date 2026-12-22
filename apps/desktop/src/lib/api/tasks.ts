@@ -28,8 +28,9 @@ export async function getTask(id: string): Promise<TaskDetail | undefined> {
   try {
     const raw = await request<Omit<TaskDetail, "events"> & { events: RawEvent[] }>(`/tasks/${id}`);
     return { ...raw, events: raw.events.map(toTaskEvent) };
-  } catch {
-    return undefined;
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) return undefined;
+    throw e;
   }
 }
 

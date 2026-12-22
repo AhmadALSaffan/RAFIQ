@@ -3,15 +3,14 @@
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "motion/react";
 import { listIntegrationActions, undoIntegrationAction } from "../../lib/api";
 import type { IntegrationAction } from "../../lib/types";
-import { Button } from "../../components/ui";
+import { LoadFailed } from "../../components/ui";
+import { Section } from "../settings/controls";
 import { BrandMark } from "../../components/BrandMark";
 import { UndoIcon } from "../../components/Icons";
 import { timeAgo } from "../../lib/time";
 import { notify } from "../../lib/toast";
-import { listContainer, listItem } from "../../lib/motion";
 import { t } from "../../i18n";
 
 export const ACTION_LABEL: Record<string, string> = {
@@ -37,12 +36,12 @@ function SourceLink({ source }: { source: IntegrationAction["source"] }) {
 export function ActionList({ actions, onUndone }: { actions: IntegrationAction[]; onUndone: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   if (!actions.length) {
-    return <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>{t("رفيق ما عدّل شي لسا.")}</p>;
+    return <p className="set-note">{t("رفيق ما عدّل شي لسا.")}</p>;
   }
   return (
-    <motion.ul variants={listContainer} initial="hidden" animate="show" className="flex flex-col gap-1.5">
+    <ul className="set-list acts">
       {actions.map((action) => (
-        <motion.li key={action.id} variants={listItem} className="flex items-start gap-3 rounded-xl px-3 py-2" style={{ background: "var(--color-surface)", opacity: action.undone_at ? 0.55 : 1 }}>
+        <li key={action.id} style={{ opacity: action.undone_at ? 0.55 : 1 }}>
           <BrandMark provider={action.provider} className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-x-2 text-xs">
@@ -56,9 +55,9 @@ export function ActionList({ actions, onUndone }: { actions: IntegrationAction[]
             </p>
           </div>
           {action.can_undo && (
-            <Button
-              variant="ghost"
-              className="shrink-0 px-2 py-1 text-xs"
+            <button
+              type="button"
+              className="tap tap-m tap-text"
               disabled={busy === action.id}
               onClick={async () => {
                 setBusy(action.id);
@@ -75,25 +74,41 @@ export function ActionList({ actions, onUndone }: { actions: IntegrationAction[]
             >
               <UndoIcon className="arc-mirror h-3.5 w-3.5" />
               {t("تراجع")}
-            </Button>
+            </button>
           )}
-        </motion.li>
+        </li>
       ))}
-    </motion.ul>
+    </ul>
   );
 }
 
 export function ActionLog() {
+  const [more, setMore] = useState(false);
   const [actions, setActions] = useState<IntegrationAction[]>([]);
-  const load = () => listIntegrationActions({ limit: 60 }).then(setActions).catch(() => setActions([]));
+  const [error, setError] = useState<Error | null>(null);
+  const load = () => {
+    setError(null);
+    return listIntegrationActions({ limit: 60 }).then(setActions).catch(setError);
+  };
   useEffect(() => {
     void load();
   }, []);
   return (
-    <section className="mt-10">
-      <h2 className="mb-1 text-sm font-medium">{t("شو عدّل رفيق")}</h2>
-      <p className="mb-3 text-xs" style={{ color: "var(--color-ink-muted)" }}>{t("كل تعليق ونقل حالة وتعديل عمله رفيق على المنصّات، ومين طلبه.")}</p>
-      <ActionList actions={actions} onUndone={() => void load()} />
-    </section>
+    <Section title={t("شو عدّل رفيق")}>
+      <div className="!pt-0">
+        <p className="set-note">{t("كل تعليق ونقل حالة وتعديل عمله رفيق على المنصّات، ومين طلبه.")}</p>
+        {error && <LoadFailed className="mb-3" text={t("ما قدرت أحمّل السجل.")} error={error} onRetry={() => void load()} />}
+        {(!error || actions.length > 0) && (
+          <div className="mt-2">
+            <ActionList actions={more ? actions : actions.slice(0, 5)} onUndone={() => void load()} />
+          </div>
+        )}
+        {!more && actions.length > 5 && (
+          <button type="button" className="tap tap-m tap-text mt-1" onClick={() => setMore(true)}>
+            {t("الكل ({0})", { 0: actions.length })}
+          </button>
+        )}
+      </div>
+    </Section>
   );
 }

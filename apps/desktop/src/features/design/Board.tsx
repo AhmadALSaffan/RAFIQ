@@ -226,7 +226,7 @@ export function Board({
         )}
       </AnimatePresence>
 
-      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full p-1 shadow-lg" style={{ background: "var(--color-surface)", border: "1px solid var(--color-border)" }} dir="ltr">
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-[8px] p-1 shadow-lg" style={{ background: "var(--color-surface)", border: "1px solid var(--color-border)" }} dir="ltr">
         {onAsk && (
           <>
             <button
@@ -234,7 +234,7 @@ export function Board({
               onClick={() => (pickingOn ? picker.reset() : picker.start())}
               aria-pressed={pickingOn}
               title={t("حدد أجزاء من الشاشات واطلب تعديلها")}
-              className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+              className="flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
               style={pickingOn ? { background: "var(--color-accent)", color: "var(--color-accent-ink)" } : { color: "var(--color-ink)" }}
             >
               <PickIcon className="h-3.5 w-3.5" />
@@ -304,7 +304,7 @@ function Phone({ children }: { children: React.ReactNode }) {
         <span dangerouslySetInnerHTML={{ __html: STATUS_BAR_SVG }} />
       </div>
       <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[20px]" style={{ top: PHONE.bezel + 11, width: 124, height: 36, background: "#000" }} />
-      <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full" style={{ bottom: PHONE.bezel + 8, width: 134, height: 5, background: "#fff", mixBlendMode: "difference" }} />
+      <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[8px]" style={{ bottom: PHONE.bezel + 8, width: 134, height: 5, background: "#fff", mixBlendMode: "difference" }} />
     </div>
   );
 }
@@ -316,7 +316,7 @@ function ZoomButton({ label, onClick, wide, children }: { label: string; onClick
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`num h-7 rounded-full text-xs transition-colors hover:bg-[var(--color-surface-2)] ${wide ? "min-w-14 px-2" : "w-8"}`}
+      className={`num h-7 rounded-[8px] text-xs transition-colors hover:bg-[var(--color-surface-2)] ${wide ? "min-w-14 px-2" : "w-8"}`}
       style={{ color: "var(--color-ink)" }}
     >
       {children}

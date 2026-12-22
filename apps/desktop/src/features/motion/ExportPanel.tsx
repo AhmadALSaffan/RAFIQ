@@ -101,8 +101,8 @@ export function ExportPanel({
         {items.map((item) => {
           const on = value === item.id;
           return (
-            <button key={String(item.id)} disabled={running || item.off} title={item.hint} onClick={() => set(item.id)} className="relative rounded-full border px-3 py-1.5 text-xs" style={chip(on, item.off)}>
-              {on && <motion.span layoutId={`export-${layoutKey}`} className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
+            <button key={String(item.id)} disabled={running || item.off} title={item.hint} onClick={() => set(item.id)} className="relative rounded-[8px] border px-3 py-1.5 text-xs" style={chip(on, item.off)}>
+              {on && <motion.span layoutId={`export-${layoutKey}`} className="absolute inset-0 rounded-[8px]" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
               <span className="num relative">{item.label}</span>
             </button>
           );
@@ -119,22 +119,22 @@ export function ExportPanel({
         exit={{ opacity: 0, scale: 0.98 }}
         transition={{ duration: 0.25, ease: easeOutExpo }}
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-lg flex-col gap-4 rounded-3xl p-6 shadow-2xl"
+        className="flex w-full max-w-lg flex-col gap-4 rounded-2xl p-6 shadow-2xl"
         style={{ background: "var(--color-surface)" }}
         role="dialog"
         aria-label={t("تصدير")}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-extrabold">{t("تصدير")}</h2>
-          <button onClick={onClose} disabled={running} aria-label={t("إغلاق")} className="rounded-full p-1.5 hover:bg-[var(--color-surface-2)]">
+          <button onClick={onClose} disabled={running} aria-label={t("إغلاق")} className="rounded-[8px] p-1.5 hover:bg-[var(--color-surface-2)]">
             <XIcon className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex gap-1.5">
           {(["mp4", "lottie"] as const).map((m) => (
-            <button key={m} onClick={() => setMode(m)} disabled={running || lottieBusy} className="relative rounded-full border px-3 py-1.5 text-xs" style={chip(mode === m)}>
-              {mode === m && <motion.span layoutId="export-mode" className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
+            <button key={m} onClick={() => setMode(m)} disabled={running || lottieBusy} className="relative rounded-[8px] border px-3 py-1.5 text-xs" style={chip(mode === m)}>
+              {mode === m && <motion.span layoutId="export-mode" className="absolute inset-0 rounded-[8px]" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
               <span className="relative">{m === "mp4" ? "MP4" : "Lottie"}</span>
             </button>
           ))}

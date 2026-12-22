@@ -57,6 +57,12 @@ class ModelAuthUpdate(BaseModel):
     account_id: str
 
 
+class ModelKeyUpdate(BaseModel):
+    """A new key for an agent that has one (the old one expired, or was revoked)."""
+
+    api_key: str
+
+
 class ModelFallbackUpdate(BaseModel):
     """The agent to use when this one's provider keeps failing (None = no fallback)."""
 

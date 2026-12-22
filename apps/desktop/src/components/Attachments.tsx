@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { attachmentUrl, uploadAttachment } from "../lib/api";
@@ -15,7 +15,8 @@ export function formatSize(bytes: number): string {
 
 export interface UploadItem {
   key: string;
-  file: File;
+  name: string;
+  size: number;
   preview?: string;
   progress: number;
   status: "uploading" | "done" | "error";
@@ -23,59 +24,112 @@ export interface UploadItem {
   error?: string;
 }
 
-/** Uploads files the moment they're picked so sending never waits on the network. */
-export function useUploads() {
-  const [items, setItems] = useState<UploadItem[]>([]);
-  const controllers = useRef(new Map<string, AbortController>());
+// Files waiting in a message box, by box: they stay (and keep uploading) when its page closes.
+const boxes = new Map<string, UploadItem[]>();
+const listeners = new Set<() => void>();
+const controllers = new Map<string, AbortController>();
+const NONE: UploadItem[] = [];
 
-  const patch = useCallback((key: string, next: Partial<UploadItem>) => {
-    setItems((prev) => prev.map((i) => (i.key === key ? { ...i, ...next } : i)));
-  }, []);
+const itemsOf = (box: string): UploadItem[] => boxes.get(box) ?? NONE;
+
+function put(box: string, items: UploadItem[]): void {
+  if (items.length) boxes.set(box, items);
+  else boxes.delete(box);
+  listeners.forEach((l) => l());
+}
+
+/** An item is known by its own key, so its upload finds it even after its box got a new name. */
+function patchItem(key: string, next: Partial<UploadItem>): void {
+  for (const [box, items] of boxes) {
+    if (items.some((i) => i.key === key)) return put(box, items.map((i) => (i.key === key ? { ...i, ...next } : i)));
+  }
+}
+
+const release = (item: UploadItem) => {
+  controllers.get(item.key)?.abort();
+  if (item.preview?.startsWith("blob:")) URL.revokeObjectURL(item.preview);
+};
+
+/** A new chat got its id: the files picked for it go with it. */
+export function moveUploads(from: string, to: string): void {
+  const items = itemsOf(from);
+  if (!items.length) return;
+  put(from, []);
+  put(to, [...itemsOf(to), ...items]);
+}
+
+/** Puts files that are already uploaded back in a box (a message being edited, or one that didn't go out). */
+export function addUploaded(box: string, attachments: Attachment[]): void {
+  const here = new Set(itemsOf(box).map((i) => i.attachment?.id));
+  const items = attachments
+    .filter((a) => !here.has(a.id))
+    .map((a): UploadItem => ({ key: `${a.id}-${Math.random().toString(36).slice(2, 8)}`, name: a.name, size: a.size, progress: 1, status: "done", attachment: a }));
+  if (!items.length) return;
+  put(box, [...itemsOf(box), ...items]);
+  for (const item of items) {
+    if (item.attachment?.kind === "image") void attachmentUrl(item.attachment.id).then((preview) => patchItem(item.key, { preview }));
+  }
+}
+
+export function clearUploads(box: string): void {
+  itemsOf(box).forEach(release);
+  put(box, []);
+}
+
+/** Uploads files the moment they're picked so sending never waits on the network. `box` names
+ *  the message box they belong to; without one they go when the form does. */
+export function useUploads(box?: string) {
+  const own = useId();
+  const key = box ?? `form${own}`;
+  const items = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => itemsOf(key),
+  );
 
   const add = useCallback(
     (files: FileList | File[]) => {
       for (const file of Array.from(files)) {
-        const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`;
+        const id = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`;
         const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
         const controller = new AbortController();
-        controllers.current.set(key, controller);
-        setItems((prev) => [...prev, { key, file, preview, progress: 0, status: "uploading" }]);
-        uploadAttachment(file, (p) => patch(key, { progress: p }), controller.signal)
-          .then((attachment) => patch(key, { status: "done", progress: 1, attachment }))
+        controllers.set(id, controller);
+        put(key, [...itemsOf(key), { key: id, name: file.name, size: file.size, preview, progress: 0, status: "uploading" }]);
+        uploadAttachment(file, (p) => patchItem(id, { progress: p }), controller.signal)
+          .then((attachment) => patchItem(id, { status: "done", progress: 1, attachment }))
           .catch((err: unknown) => {
             if (err instanceof DOMException && err.name === "AbortError") return;
-            patch(key, { status: "error", error: err instanceof Error ? err.message : t("فشل الرفع") });
+            patchItem(id, { status: "error", error: err instanceof Error ? err.message : t("فشل الرفع") });
           })
-          .finally(() => controllers.current.delete(key));
+          .finally(() => controllers.delete(id));
       }
     },
-    [patch],
+    [key],
   );
+  const remove = useCallback(
+    (id: string) => {
+      itemsOf(key).filter((i) => i.key === id).forEach(release);
+      put(key, itemsOf(key).filter((i) => i.key !== id));
+    },
+    [key],
+  );
+  const clear = useCallback(() => clearUploads(key), [key]);
+  useEffect(() => (box ? undefined : () => clearUploads(key)), [box, key]);
 
-  const remove = useCallback((key: string) => {
-    controllers.current.get(key)?.abort();
-    setItems((prev) => {
-      const item = prev.find((i) => i.key === key);
-      if (item?.preview) URL.revokeObjectURL(item.preview);
-      return prev.filter((i) => i.key !== key);
-    });
-  }, []);
-
-  const clear = useCallback(() => {
-    setItems((prev) => {
-      prev.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
-      return [];
-    });
-  }, []);
-
-  return {
-    items,
-    add,
-    remove,
-    clear,
-    busy: items.some((i) => i.status === "uploading"),
-    ready: items.filter((i) => i.status === "done" && i.attachment).map((i) => i.attachment!),
-  };
+  return useMemo(
+    () => ({
+      items,
+      add,
+      remove,
+      clear,
+      busy: items.some((i) => i.status === "uploading"),
+      failed: items.filter((i) => i.status === "error"),
+      ready: items.filter((i) => i.status === "done" && i.attachment).map((i) => i.attachment!),
+    }),
+    [items, add, remove, clear],
+  );
 }
 
 function ProgressRing({ value }: { value: number }) {
@@ -122,11 +176,11 @@ export function UploadChips({ items, onRemove }: { items: UploadItem[]; onRemove
                   exit={{ opacity: 0, scale: 0.7, transition: { duration: 0.15 } }}
                   transition={snappy}
                   className="group relative"
-                  title={item.error ?? item.file.name}
+                  title={item.error ?? item.name}
                 >
                   {item.preview ? (
                     <div className="relative h-16 w-16 overflow-hidden rounded-lg border" style={{ borderColor: "var(--color-border)" }}>
-                      <img src={item.preview} alt={item.file.name} className="h-full w-full object-cover" />
+                      <img src={item.preview} alt={item.name} className="h-full w-full object-cover" />
                       <UploadOverlay item={item} />
                     </div>
                   ) : (
@@ -142,10 +196,10 @@ export function UploadChips({ items, onRemove }: { items: UploadItem[]; onRemove
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate text-xs font-medium" dir="auto">
-                          {item.file.name}
+                          {item.name}
                         </span>
                         <span className="block text-[11px]" style={{ color: item.status === "error" ? "var(--color-danger)" : "var(--color-ink-muted)" }}>
-                          {item.status === "error" ? item.error : item.status === "uploading" ? `${Math.round(item.progress * 100)}%` : formatSize(item.file.size)}
+                          {item.status === "error" ? item.error : item.status === "uploading" ? `${Math.round(item.progress * 100)}%` : formatSize(item.size)}
                         </span>
                       </span>
                       {item.status === "uploading" && (
@@ -162,7 +216,7 @@ export function UploadChips({ items, onRemove }: { items: UploadItem[]; onRemove
                     type="button"
                     onClick={() => onRemove(item.key)}
                     aria-label={t("إزالة")}
-                    className="absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full opacity-0 shadow transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                    className={`absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full shadow transition-opacity focus-visible:opacity-100 group-hover:opacity-100 ${item.status === "error" ? "" : "opacity-0"}`}
                     style={{ background: "var(--color-ink)", color: "var(--color-bg)" }}
                   >
                     <XIcon className="h-3 w-3" />
@@ -270,6 +324,17 @@ function FileChip({ attachment }: { attachment: Attachment }) {
 /** Attachments shown on a sent message; images open in an animated lightbox. */
 export function AttachmentGallery({ attachments, align = "start" }: { attachments: Attachment[]; align?: "start" | "end" }) {
   const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(null);
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [open]);
   if (!attachments.length) return null;
   const images = attachments.filter((a) => a.kind === "image");
   const files = attachments.filter((a) => a.kind !== "image");
@@ -303,9 +368,13 @@ export function AttachmentGallery({ attachments, align = "start" }: { attachment
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setOpen(null)}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("الصورة")}
             >
               <motion.img
                 src={open}
+                alt=""
                 initial={{ scale: 0.85, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
@@ -341,9 +410,11 @@ export function DropZone({ onFiles, children, className = "" }: { onFiles: (file
         if (depth.current === 0) setOver(false);
       }}
       onDrop={(e) => {
-        e.preventDefault();
         depth.current = 0;
         setOver(false);
+        // Words dragged into the box are the browser's to drop.
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
         if (e.dataTransfer.files.length) onFiles(e.dataTransfer.files);
       }}
     >
@@ -364,12 +435,12 @@ export function DropZone({ onFiles, children, className = "" }: { onFiles: (file
           >
             <motion.div
               initial={{ scale: 0.9, y: 8 }}
-              animate={{ scale: 1, y: [0, -6, 0] }}
-              transition={{ y: { duration: 1.4, repeat: Infinity, ease: "easeInOut" }, scale: { duration: 0.25, ease: easeOutExpo } }}
+              animate={{ scale: 1, y: 0 }}
+              transition={{ duration: 0.25, ease: easeOutExpo }}
               className="flex flex-col items-center gap-2 text-sm font-medium"
               style={{ color: "var(--color-accent)" }}
             >
-              <FileIcon className="h-8 w-8" />
+              <FileIcon className="loop-float h-8 w-8" />
               {t("افلت الملفات هون")}
             </motion.div>
           </motion.div>

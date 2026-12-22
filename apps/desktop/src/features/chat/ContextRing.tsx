@@ -38,7 +38,7 @@ export function ContextRing({ used, window, onSummarize, busy = false }: { used:
       disabled={!onSummarize || busy}
       title={title}
       aria-label={title}
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors enabled:hover:bg-[var(--color-surface-2)]"
+      className="tap" style={{ opacity: 1 }}
     >
       <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden style={{ transform: "rotate(-90deg)" }}>
         <circle cx={SIZE / 2} cy={SIZE / 2} r={R} fill="none" stroke="var(--color-border)" strokeWidth={2.5} />

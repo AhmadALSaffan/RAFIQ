@@ -108,6 +108,8 @@ class ResilientProvider:
         self.fallback = fallback
         self.attempts = max(1, attempts)
         self._sleep = sleep
+        # Told before each new try of a streamed reply (its number, from 2).
+        self.on_retry: Any | None = None
 
     @property
     def model(self) -> str:
@@ -152,7 +154,8 @@ class ResilientProvider:
             try:
                 async with _gate(self.key):
                     async for event in self.inner.stream_chat(messages, tools):
-                        started = True
+                        # A call being announced isn't part of the reply yet: it can still be asked again.
+                        started = started or getattr(event, "preparing", None) is None
                         yield event
                 return
             except Exception as exc:  # noqa: BLE001 - sorted below
@@ -161,6 +164,8 @@ class ResilientProvider:
                 last = exc
                 if not retryable(exc) or attempt == self.attempts - 1:
                     break
+                if self.on_retry is not None:
+                    self.on_retry(attempt + 2)
                 await self._sleep(backoff(exc, attempt))
         if self.fallback is not None:
             async for event in self.fallback.stream_chat(messages, tools):

@@ -12,6 +12,7 @@ import { FileGlyph } from "./agent/FileTree";
 import { XIcon } from "./Icons";
 import { easeOutExpo } from "../lib/motion";
 import { t } from "../i18n";
+import { AutoTextarea } from "./AutoTextarea";
 
 export function TemplatesDialog({ open, onClose, onStart }: { open: boolean; onClose: () => void; onStart: (prompt: string) => void }) {
   const [picked, setPicked] = useState<DocTemplate | null>(null);
@@ -54,7 +55,7 @@ export function TemplatesDialog({ open, onClose, onStart }: { open: boolean; onC
                   {picked ? t("عبّي اللي بتعرفه — كل شي اختياري، ورفيق بيسألك عن الناقص.") : t("اختار شو بدك تعمل، ورفيق بيكتبه ملف جاهز.")}
                 </p>
               </div>
-              <button type="button" onClick={onClose} aria-label={t("إغلاق")} className="rounded-full p-2 transition-colors hover:bg-[var(--color-surface-2)]">
+              <button type="button" onClick={onClose} aria-label={t("إغلاق")} className="rounded-[8px] p-2 transition-colors hover:bg-[var(--color-surface-2)]">
                 <XIcon className="h-4 w-4" />
               </button>
             </div>
@@ -81,7 +82,7 @@ export function TemplatesDialog({ open, onClose, onStart }: { open: boolean; onC
                         <span className="block text-xs" style={{ color: "var(--color-ink-muted)" }}>
                           {tpl.blurb}
                         </span>
-                        <span className="mt-1.5 inline-block rounded-full px-2 py-0.5 text-[10px]" style={{ background: "var(--color-surface)", color: "var(--color-ink-muted)" }} dir="ltr">
+                        <span className="mt-1.5 inline-block rounded-[8px] px-2 py-0.5 text-[10px]" style={{ background: "var(--color-surface)", color: "var(--color-ink-muted)" }} dir="ltr">
                           {tpl.format}
                         </span>
                       </span>
@@ -100,7 +101,7 @@ export function TemplatesDialog({ open, onClose, onStart }: { open: boolean; onC
                     <label key={f.key} className="flex flex-col gap-1.5">
                       <span className="text-sm font-medium">{f.label}</span>
                       {f.long ? (
-                        <textarea
+                        <AutoTextarea
                           value={values[f.key] ?? ""}
                           onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
                           placeholder={f.placeholder}

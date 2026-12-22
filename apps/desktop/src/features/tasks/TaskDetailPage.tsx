@@ -6,22 +6,25 @@
  * run lands while the user is watching, the completion sweep plays once.
  */
 
-import { Breadcrumb } from "../../components/easy/breadcrumb";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { approveTaskPlan, cancelTask, createTask, deleteTask, getTask, listModels, rejectTaskPlan, resolvePermission, resumeTask, subscribeTask } from "../../lib/api";
-import type { LlmModel, TaskDetail, TaskEvent, ToolCall } from "../../lib/types";
+import { approveTaskPlan, cancelTask, createTask, deleteTask, getTask, rejectTaskPlan, resolvePermission, resumeTask, subscribeTask } from "../../lib/api";
+import type { TaskDetail, TaskEvent, ToolCall } from "../../lib/types";
+import { same, useCell } from "../../lib/cached";
+import { modelsCell, tasksCell } from "../../lib/lists";
 import { folderName, revealPath } from "../../lib/folders";
 import { easeOutExpo } from "../../lib/motion";
 import { clockTime } from "../../lib/time";
 import { StatusPill } from "../../components/StatusPill";
 import { BrandMark } from "../../components/BrandMark";
-import { ActionProgress, CompletionSweep } from "../../components/Feedback";
+import { CompletionSweep } from "../../components/Feedback";
+import { SureButton } from "../../components/SureButton";
 import { usePageMenu } from "../../components/ContextMenu";
 import {
   AlertIcon,
   ChatIcon,
+  ChevronDownIcon,
   ClockIcon,
   CopyIcon,
   ListIcon,
@@ -29,9 +32,8 @@ import {
   RefreshIcon,
   SpinnerIcon,
   StopIcon,
-  TrashIcon,
 } from "../../components/Icons";
-import { Button, DrawnCheck } from "../../components/ui";
+import { DrawnCheck, LoadFailed } from "../../components/ui";
 import { Markdown } from "../../components/Markdown";
 import { PermissionCard, ToolCard } from "../../components/steps";
 import { WorkStatus } from "../chat/WorkStatus";
@@ -39,15 +41,23 @@ import { AttachmentGallery } from "../../components/Attachments";
 import { canResume, finishedSteps, formatDuration } from "./pieces";
 import { fieldDir } from "../../lib/bidi";
 import { ChangesPanel } from "./ChangesPanel";
-import { BigNumber, Block as BrandBlock, BracketLabel, LedBar } from "../../components/brand";
 
 import { t } from "../../i18n";
 import { isGuideKind, showGuide } from "../../lib/guides";
 import { permissionLabelOf, type PermissionAnswer } from "../../lib/permissions";
-import { notify } from "../../lib/toast";
+import { notify, notifyFailed } from "../../lib/toast";
 import { openExternal } from "../../lib/links";
 import { GitIcon as BranchIcon, PullRequestIcon } from "../../components/Icons";
 import { Skeleton } from "../../components/easy/skeleton";
+import { AutoTextarea } from "../../components/AutoTextarea";
+
+/** The task, or why it can't be shown (gone, or the agent didn't answer). */
+async function loadTask(id: string): Promise<TaskDetail> {
+  const found = await getTask(id);
+  if (!found) throw new Error(t("المهمة مش موجودة، يمكن انحذفت."));
+  return found;
+}
+
 type Block =
   | { kind: "message"; key: string; text: string }
   | { kind: "tool"; key: string; call?: ToolCall; tool: string; result?: { ok: boolean; output: string } }
@@ -87,7 +97,9 @@ export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [task, setTask] = useState<TaskDetail | null>(null);
-  const [models, setModels] = useState<LlmModel[]>([]);
+  const { data: models = [] } = useCell(modelsCell);
+  const [missing, setMissing] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [sweep, setSweep] = useState<"success" | "danger" | null>(null);
   const [copied, setCopied] = useState(false);
   const [rerunning, setRerunning] = useState(false);
@@ -95,21 +107,20 @@ export function TaskDetailPage() {
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const bottomRef = useRef<HTMLDivElement>(null);
+  const resolveRef = useRef<(eventId: string, answer: PermissionAnswer, tool?: string) => void>(() => undefined);
+  const onResolve = useCallback((eventId: string, answer: PermissionAnswer, tool?: string) => resolveRef.current(eventId, answer, tool), []);
   const lastStatus = useRef<string | null>(null);
-
-  useEffect(() => {
-    listModels()
-      .then(setModels)
-      .catch(() => setModels([]));
-  }, []);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     lastStatus.current = null;
-    getTask(id).then((t) => {
-      if (!cancelled) setTask(t ?? null);
-    });
+    setMissing(null);
+    // Another task's page: its steps don't stay on screen while this one loads.
+    setTask((prev) => (prev?.id === id ? prev : null));
+    loadTask(id)
+      .then((found) => !cancelled && setTask(found))
+      .catch((e: Error) => !cancelled && setMissing(e));
     // The WS snapshot only carries status+events, so it is merged onto the fetched task
     // rather than replacing it — and dropped entirely if it beats the fetch, because a
     // half-populated task (no prompt, no timestamps) would render as a broken page.
@@ -118,7 +129,7 @@ export function TaskDetailPage() {
       cancelled = true;
       unsubscribe();
     };
-  }, [id]);
+  }, [id, attempt]);
 
   const status = task?.status ?? null;
 
@@ -133,7 +144,9 @@ export function TaskDetailPage() {
     // The socket only sends status+events, so fields like updated_at go stale the moment
     // the run ends — fetch once more so the finished time (and the duration) are real.
     if (id && status !== "running" && status !== "pending" && status !== "queued") {
-      getTask(id).then((fresh) => fresh && setTask((prev) => (prev ? { ...prev, ...fresh } : fresh)));
+      getTask(id)
+        .then((fresh) => fresh && setTask((prev) => (prev?.id === fresh.id ? { ...prev, ...fresh } : prev)))
+        .catch(() => undefined); // what the socket brought is already on screen
     }
   }, [status, id]);
 
@@ -143,17 +156,22 @@ export function TaskDetailPage() {
     return () => clearInterval(tick);
   }, [status]);
 
-  const blocks = useMemo(() => (task ? toBlocks(task.events) : []), [task]);
+  const events = task?.events;
+  // A block keeps its object while its events do, so only the step that moved is drawn again.
+  const kept = useRef<Block[]>([]);
+  const blocks = useMemo(() => {
+    const before = new Map(kept.current.map((b) => [b.key, b]));
+    kept.current = toBlocks(events ?? []).map((b) => {
+      const old = before.get(b.key);
+      return old && same(old, b) ? old : b;
+    });
+    return kept.current;
+  }, [events]);
   const running = status === "running" || status === "pending";
   const isActive = running || status === "queued";
   const waitingOnUser = blocks.some((b) => b.kind === "permission" && b.event.resolution === "pending");
   const lastBlock = blocks[blocks.length - 1];
   const toolInFlight = lastBlock?.kind === "tool" && !lastBlock.result;
-
-  const toolsUsed = useMemo(() => {
-    const names = new Set(blocks.filter((b) => b.kind === "tool").map((b) => (b as { tool: string }).tool));
-    return names.size;
-  }, [blocks]);
 
   useEffect(() => {
     // Follow new steps only while the reader is already at the end — scrolling up to read an
@@ -185,6 +203,8 @@ export function TaskDetailPage() {
         workspaceId: task.workspace_id ?? null,
       });
       navigate(`/tasks/${fresh.id}`);
+    } catch (e) {
+      notifyFailed(t("ما قدرت أشغّلها من جديد"), e);
     } finally {
       setRerunning(false);
     }
@@ -220,13 +240,17 @@ export function TaskDetailPage() {
 
   if (!task) {
     return (
-      <div className="mx-auto max-w-3xl px-8 py-10">
+      <div className="home home-slim">
         <BackLink onClick={() => navigate("/tasks")} />
-        <div className="mt-6 flex flex-col gap-3">
-          <Skeleton className="h-7 w-2/3 rounded-md" />
-          <Skeleton className="h-16 rounded-lg" />
-          <Skeleton className="h-24 rounded-lg" />
-        </div>
+        {missing ? (
+          <LoadFailed className="mt-6" text={t("ما قدرت أفتح المهمة.")} error={missing} onRetry={() => setAttempt((n) => n + 1)} />
+        ) : (
+          <div className="mt-6 flex flex-col gap-3">
+            <Skeleton className="h-7 w-2/3 rounded-md" />
+            <Skeleton className="h-16 rounded-lg" />
+            <Skeleton className="h-24 rounded-lg" />
+          </div>
+        )}
       </div>
     );
   }
@@ -249,142 +273,123 @@ export function TaskDetailPage() {
           }
         : prev,
     );
-    resolvePermission(id, eventId, answer);
-    if (answer === "always" && tool) notify({ type: "success", title: t("«{0}» صارت بدون سؤال", { 0: permissionLabelOf(tool) }), description: t("فيك ترجّعها من الإعدادات ← السماحيات") });
+    resolvePermission(id, eventId, answer)
+      .then(() => {
+        if (answer === "always" && tool) notify({ type: "success", title: t("«{0}» صارت بدون سؤال", { 0: permissionLabelOf(tool) }), description: t("فيك ترجّعها من الإعدادات ← السماحيات") });
+      })
+      .catch((e) => {
+        // The question goes back up: the task is still waiting for it.
+        setTask((prev) =>
+          prev ? { ...prev, events: prev.events.map((x) => (x.id === eventId && x.type === "permission_request" ? { ...x, resolution: "pending" } : x)) } : prev,
+        );
+        notifyFailed(t("ما وصل جوابك لرفيق، جرّب كمان مرة"), e);
+      });
   }
+  resolveRef.current = handleResolve;
 
   return (
-    <div className="relative mx-auto max-w-3xl px-6 py-8">
+    <div className="home home-slim relative">
       <CompletionSweep show={sweep !== null} tone={sweep ?? "success"} onDone={() => setSweep(null)} />
 
-      <Breadcrumb items={[{ label: t("المهام"), onClick: () => navigate("/tasks") }, { label: task.title.length > 48 ? `${task.title.slice(0, 48)}…` : task.title }]} />
-
-      <header className="relative mb-4 mt-4">
-        <ActionProgress active={running} />
-        <div className="flex items-start justify-between gap-4 py-2">
-          <div className="min-w-0">
-            <h1 className="text-[28px] font-extrabold leading-tight" style={{ textWrap: "balance" }} dir="auto">
-              {task.title}
-            </h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" style={{ color: "var(--color-ink-muted)" }}>
-              <span className="flex items-center gap-1.5">
-                {model && <BrandMark provider={model.provider} className="h-3.5 w-3.5" />}
-                {model?.name ?? task.model_id}
-              </span>
-              {task.working_dir && (
-                <motion.button
-                  whileHover={{ y: -1 }}
-                  onClick={() => void revealPath(task.working_dir!)}
-                  className="flex items-center gap-1 underline-offset-2 hover:underline"
-                  title={t("افتح {0}", { 0: task.working_dir })}
-                >
-                  <FolderIcon className="h-4 w-4" />
-                  {folderName(task.working_dir)}
-                </motion.button>
-              )}
-              {task.origin?.chat_id && (
-                <motion.button
-                  whileHover={{ y: -1 }}
-                  onClick={() => navigate(`/chat/${task.origin!.chat_id}`)}
-                  className="flex items-center gap-1 underline-offset-2 hover:underline"
-                >
-                  <ChatIcon className="h-4 w-4" />
-                  {t("انعملت من محادثة")}
-                </motion.button>
-              )}
-              {task.issue && (
-                <motion.button
-                  whileHover={{ y: -1 }}
-                  onClick={() => navigate(`/work?open=${encodeURIComponent(`${task.issue!.integration_id}::${task.issue!.key}`)}`)}
-                  className="flex items-center gap-1.5 underline-offset-2 hover:underline"
-                  title={task.issue.title}
-                >
-                  <BrandMark provider={task.issue.provider} className="h-3.5 w-3.5" />
-                  <span className="font-mono" dir="ltr">{task.issue.key}</span>
-                </motion.button>
-              )}
-              {task.issue?.branch && (
-                <span className="flex items-center gap-1 font-mono text-xs" dir="ltr" title={t("الفرع")}>
-                  <BranchIcon className="h-3.5 w-3.5" />
-                  {task.issue.branch}
-                </span>
-              )}
-              {task.issue?.pr_url && (
-                <motion.button whileHover={{ y: -1 }} onClick={() => void openExternal(task.issue!.pr_url!)} className="flex items-center gap-1 underline-offset-2 hover:underline">
-                  <PullRequestIcon className="h-4 w-4" />
-                  {t("طلب الدمج")}
-                </motion.button>
-              )}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <StatusPill status={task.status} />
-            <AnimatePresence>
-              {isActive && (
-                <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}>
-                  <Button variant="danger" className="px-3 py-1.5 text-xs" onClick={() => id && void cancelTask(id)}>
-                    <StopIcon className="h-3.5 w-3.5" />
-                    {t("إيقاف")}
-                  </Button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-            <DeleteTaskButton
-              running={isActive}
-              onConfirm={async () => {
-                if (!id) return;
-                await deleteTask(id);
-                navigate("/tasks", { replace: true });
+      <header className="pb-5">
+        <div className="flex items-center gap-1.5">
+          <BackLink onClick={() => navigate("/tasks")} />
+          <span className="flex-1" />
+          {isActive && (
+            <button
+              type="button"
+              className="tap tap-text tap-no"
+              onClick={() => {
+                if (id) cancelTask(id).catch((e) => notifyFailed(t("ما قدرت أوقف المهمة"), e));
               }}
-            />
-          </div>
+            >
+              <StopIcon className="h-3.5 w-3.5" />
+              {t("إيقاف")}
+            </button>
+          )}
+          <button type="button" className="tap tap-text on-bg" onClick={() => void rerun()} disabled={rerunning}>
+            {rerunning ? <SpinnerIcon className="h-3.5 w-3.5" /> : <RefreshIcon className="h-4 w-4" />}
+            {t("شغّلها من جديد")}
+          </button>
+          <SureButton
+            className="tap on-bg"
+            label={t("حذف المهمة")}
+            ask={isActive ? t("أوقف واحذف") : t("احذف")}
+            onSure={() => {
+              if (!id) return;
+              deleteTask(id)
+                .then(() => {
+                  tasksCell.set((list) => (list ?? []).filter((x) => x.id !== id));
+                  navigate("/tasks", { replace: true });
+                })
+                .catch((e) => notifyFailed(t("ما قدرت أحذف"), e));
+            }}
+          />
         </div>
-
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <BrandBlock tone="inverse" className="flex flex-col gap-1.5">
-            <BracketLabel tone="inverse">{t("المصروف")}</BracketLabel>
-            <BigNumber value={task.cost_usd ?? 0} decimals={(task.cost_usd ?? 0) < 0.1 ? 3 : 2} prefix="$" size={30} />
-            <span className="num text-[11px] opacity-60">{t("{0} توكن", { 0: (task.tokens ?? 0).toLocaleString("en") })}</span>
-          </BrandBlock>
-          <BrandBlock className="flex flex-col gap-1.5">
-            <BracketLabel>{t("الخطوات")}</BracketLabel>
-            <BigNumber value={blocks.length} size={30} />
-            <LedBar value={running ? (blocks.length % 12) / 12 : 1} segments={12} label={t("الخطوات")} />
-          </BrandBlock>
-          <BrandBlock className="flex flex-col gap-1.5">
-            <BracketLabel>{t("الأدوات")}</BracketLabel>
-            <BigNumber value={toolsUsed} size={30} />
-          </BrandBlock>
-          <BrandBlock className="flex flex-col gap-1.5">
-            <BracketLabel>{running ? t("شغّالة من") : t("استغرقت")}</BracketLabel>
-            <span className="num text-[22px] font-bold leading-tight">{duration ?? "—"}</span>
-            <span className="text-[11px]" style={{ color: "var(--color-ink-muted)" }} title={task.created_at}>
-              {t("بلّشت")} <span className="num">{clockTime(task.created_at)}</span>
+        <h1 className="mt-3 text-[30px] font-extrabold leading-tight" style={{ textWrap: "balance" }} dir="auto">
+          {task.title}
+        </h1>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13.5px]" style={{ color: "var(--color-ink-muted)" }}>
+          <StatusPill status={task.status} />
+          <span className="num" title={t("بلّشت {0}", { 0: clockTime(task.created_at) })}>
+            {duration ?? "—"}
+          </span>
+          <span className="num">{blocks.length === 1 ? t("خطوة وحدة") : t("{0} خطوة", { 0: blocks.length })}</span>
+          <span className="num" title={t("{0} توكن", { 0: (task.tokens ?? 0).toLocaleString("en") })}>
+            <bdi dir="ltr">${(task.cost_usd ?? 0).toFixed((task.cost_usd ?? 0) < 0.1 ? 3 : 2)}</bdi>
+          </span>
+          <span className="flex items-center gap-1.5">
+            {model && <BrandMark provider={model.provider} className="h-3.5 w-3.5" />}
+            <bdi>{model?.name ?? task.model_id}</bdi>
+          </span>
+          {task.origin?.chat_id && (
+            <button type="button" onClick={() => navigate(`/chat/${task.origin!.chat_id}`)} className="flex items-center gap-1.5 hover:text-[var(--color-ink)]">
+              <ChatIcon className="h-4 w-4" />
+              {t("انعملت من محادثة")}
+            </button>
+          )}
+          {task.issue && (
+            <button type="button" onClick={() => navigate(`/work?open=${encodeURIComponent(`${task.issue!.integration_id}::${task.issue!.key}`)}`)} className="flex items-center gap-1.5 hover:text-[var(--color-ink)]" title={task.issue.title}>
+              <BrandMark provider={task.issue.provider} className="h-3.5 w-3.5" />
+              <span className="font-mono text-xs" dir="ltr">
+                {task.issue.key}
+              </span>
+            </button>
+          )}
+          {task.issue?.branch && (
+            <span className="flex items-center gap-1 font-mono text-xs" dir="ltr" title={t("الفرع")}>
+              <BranchIcon className="h-3.5 w-3.5" />
+              {task.issue.branch}
             </span>
-          </BrandBlock>
+          )}
+          {task.issue?.pr_url && (
+            <button type="button" onClick={() => void openExternal(task.issue!.pr_url!)} className="flex items-center gap-1.5 hover:text-[var(--color-ink)]">
+              <PullRequestIcon className="h-4 w-4" />
+              {t("طلب الدمج")}
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="mb-6 flex flex-col gap-3 rounded-2xl px-4 py-3.5" style={{ background: "var(--color-surface)" }}>
-        <BracketLabel>{t("الطلب")}</BracketLabel>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed" dir="auto">
+      <div className="page-panel mb-4 p-5">
+        <p className="whitespace-pre-wrap text-[15px] leading-relaxed" dir="auto">
           {task.prompt}
         </p>
-        {task.attachments && task.attachments.length > 0 && <AttachmentGallery attachments={task.attachments} />}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" className="px-2 py-1 text-xs" onClick={copyPrompt}>
+        {task.attachments && task.attachments.length > 0 && (
+          <div className="mt-3">
+            <AttachmentGallery attachments={task.attachments} />
+          </div>
+        )}
+        <div className="-mb-2 -ms-2 mt-2 flex flex-wrap items-center gap-1">
+          <button type="button" className="tap tap-m tap-text" onClick={copyPrompt}>
             {copied ? <DrawnCheck className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
             {copied ? t("انتسخ") : t("انسخ الطلب")}
-          </Button>
-          <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void rerun()} disabled={rerunning}>
-            {rerunning ? <SpinnerIcon className="h-3.5 w-3.5" /> : <RefreshIcon className="h-3.5 w-3.5" />}
-            {t("شغّلها من جديد")}
-          </Button>
+          </button>
           {task.working_dir && (
-            <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void revealPath(task.working_dir!)}>
+            <button type="button" className="tap tap-m tap-text" onClick={() => void revealPath(task.working_dir!)} title={t("افتح {0}", { 0: task.working_dir })}>
               <FolderIcon className="h-3.5 w-3.5" />
-              {t("افتح المجلد")}
-            </Button>
+              <bdi>{folderName(task.working_dir)}</bdi>
+            </button>
           )}
         </div>
       </div>
@@ -408,16 +413,12 @@ export function TaskDetailPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }}
             transition={{ duration: 0.35, ease: easeOutExpo }}
-            className="mb-6 flex items-center gap-3 rounded-2xl px-4 py-3 text-sm"
-            style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}
+            className="page-panel mb-4 flex items-center gap-3 px-5 py-3.5 text-sm"
+            style={{ color: "var(--color-ink-muted)" }}
           >
-            <motion.span
-              animate={{ rotate: [0, 180, 180, 360] }}
-              transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut", times: [0, 0.4, 0.6, 1] }}
-              className="inline-flex"
-            >
+            <span className="loop-spin inline-flex" style={{ animationDuration: "2.4s", animationTimingFunction: "ease-in-out" }}>
               <ClockIcon className="h-5 w-5" />
-            </motion.span>
+            </span>
             {t("بالانتظار — رح تبلّش لحالها أول ما تخلص المهام اللي بتعدّل نفس الملفات أو اللي لازم تخلص قبلها.")}
           </motion.div>
         )}
@@ -440,29 +441,30 @@ export function TaskDetailPage() {
         )}
       </AnimatePresence>
 
-      <ChangesPanel taskId={task.id} status={task.status} />
+      <ChangesPanel key={task.id} taskId={task.id} status={task.status} />
 
-      <ol className="flex flex-col gap-3">
+      {blocks.length > 0 && (
+      <ol className="page-panel flex flex-col gap-3 p-5">
         <AnimatePresence initial={false}>
           {blocks.map((block, i) => (
             <motion.li
               key={block.key}
-              layout="position"
-              initial={{ opacity: 0, y: 10, filter: "blur(3px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.36, ease: easeOutExpo }}
               className="flex gap-3"
             >
-              <span className="num w-6 shrink-0 pt-2.5 text-[11px]" style={{ color: "var(--color-ink-muted)" }} aria-hidden>
+              <span className="num w-6 shrink-0 pt-1.5 text-[11px]" style={{ color: "var(--color-ink-muted)" }} aria-hidden>
                 {String(i + 1).padStart(2, "0")}
               </span>
               <div className="min-w-0 flex-1">
-                <BlockView block={block} onResolve={handleResolve} />
+                <BlockView block={block} onResolve={onResolve} />
               </div>
             </motion.li>
           ))}
         </AnimatePresence>
       </ol>
+      )}
 
       <AnimatePresence>
         {running && !waitingOnUser && !toolInFlight && (
@@ -474,7 +476,7 @@ export function TaskDetailPage() {
             transition={{ duration: 0.28, ease: easeOutExpo }}
             className="mt-4"
           >
-            <WorkStatus parts={[]} />
+            <WorkStatus />
           </motion.div>
         )}
       </AnimatePresence>
@@ -485,19 +487,16 @@ export function TaskDetailPage() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, ease: easeOutExpo }}
-            className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium"
-            style={{
-              background: "color-mix(in oklch, var(--color-success) 12%, var(--color-surface))",
-              color: "var(--color-success)",
-            }}
+            className="page-panel mt-6 flex flex-wrap items-center gap-3 px-5 py-3 text-[15px] font-semibold"
+            style={{ color: "var(--color-success)" }}
           >
             <DrawnCheck className="h-5 w-5" />
             {t("خلصت المهمة")}{duration ? t(" بـ{0}", { 0: duration }) : ""}
             {task.working_dir && (
-              <Button variant="ghost" className="ms-auto px-2 py-1 text-xs" onClick={() => void revealPath(task.working_dir!)}>
-                <FolderIcon className="h-3.5 w-3.5" />
+              <button type="button" className="tap tap-text tap-field ms-auto" onClick={() => void revealPath(task.working_dir!)}>
+                <FolderIcon className="h-4 w-4" />
                 {t("شوف الملفات")}
-              </Button>
+              </button>
             )}
           </motion.div>
         )}
@@ -505,57 +504,6 @@ export function TaskDetailPage() {
 
       <div ref={bottomRef} />
     </div>
-  );
-}
-
-function DeleteTaskButton({ running, onConfirm }: { running: boolean; onConfirm: () => Promise<void> }) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  return (
-    <AnimatePresence mode="wait" initial={false}>
-      {confirming ? (
-        <motion.div
-          key="confirm"
-          initial={{ opacity: 0, x: 8 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: 8 }}
-          transition={{ duration: 0.16 }}
-          className="flex items-center gap-1"
-        >
-          <Button
-            variant="danger"
-            className="px-2.5 py-1.5 text-xs"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await onConfirm();
-            }}
-          >
-            {busy ? <SpinnerIcon className="h-3.5 w-3.5" /> : <TrashIcon className="h-3.5 w-3.5" />}
-            {running ? t("أوقف واحذف") : t("تأكيد الحذف")}
-          </Button>
-          <Button variant="ghost" className="px-2 py-1.5 text-xs" onClick={() => setConfirming(false)}>
-            {t("لا")}
-          </Button>
-        </motion.div>
-      ) : (
-        <motion.button
-          key="trash"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setConfirming(true)}
-          aria-label={t("حذف المهمة")}
-          title={t("حذف المهمة")}
-          className="rounded-full p-2 transition-colors hover:bg-[var(--color-surface-2)]"
-          style={{ color: "var(--color-ink-muted)" }}
-        >
-          <TrashIcon className="h-4 w-4" />
-        </motion.button>
-      )}
-    </AnimatePresence>
   );
 }
 
@@ -567,8 +515,7 @@ function ResumeBanner({ done, busy, error, onResume }: { done: number; busy: boo
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }}
       transition={{ duration: 0.35, ease: easeOutExpo }}
-      className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl px-4 py-3.5"
-      style={{ background: "var(--color-surface)" }}
+      className="page-panel mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4"
     >
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium" dir="auto">
@@ -583,10 +530,10 @@ function ResumeBanner({ done, busy, error, onResume }: { done: number; busy: boo
           </p>
         )}
       </div>
-      <Button variant="accent" onClick={onResume} disabled={busy}>
-        {busy ? <SpinnerIcon className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
+      <button type="button" className="tap tap-text tap-go" onClick={onResume} disabled={busy}>
+        {busy && <SpinnerIcon className="h-4 w-4" />}
         {t("كمّل من وين وقفت")}
-      </Button>
+      </button>
     </motion.section>
   );
 }
@@ -602,6 +549,8 @@ function PlanApproval({ plan, onApprove, onReject }: { plan: string; onApprove: 
     try {
       if (kind === "approve") await onApprove(text.trim() || plan);
       else await onReject();
+    } catch (e) {
+      notifyFailed(t("ما وصل جوابك لرفيق، جرّب كمان مرة"), e);
     } finally {
       setBusy(null);
     }
@@ -613,31 +562,30 @@ function PlanApproval({ plan, onApprove, onReject }: { plan: string; onApprove: 
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }}
       transition={{ duration: 0.35, ease: easeOutExpo }}
-      className="pending-ring mb-6 rounded-2xl border-2 px-4 py-4"
-      style={{ borderColor: "var(--color-pending)", background: "var(--color-surface)" }}
+      className="page-panel mb-4 p-5"
     >
       <div className="mb-3 flex items-center gap-2 text-sm font-medium">
         <ListIcon className="h-4 w-4" style={{ color: "var(--color-pending)" }} />
         {t("الخطة جاهزة — راجعها قبل ما ينفّذ")}
-        <button onClick={() => setEditing((v) => !v)} className="ms-auto text-xs underline underline-offset-2" style={{ color: "var(--color-ink-muted)" }}>
+        <button type="button" onClick={() => setEditing((v) => !v)} className="tap tap-m tap-text ms-auto">
           {editing ? t("عرض") : t("عدّل الخطة")}
         </button>
       </div>
       {editing ? (
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} className="input resize-y font-mono text-xs leading-5" dir={fieldDir(text)} />
+        <AutoTextarea value={text} onChange={(e) => setText(e.target.value)} rows={12} className="input resize-y font-mono text-xs leading-5" dir={fieldDir(text)} />
       ) : (
-        <div className="rounded-xl px-4 py-3" style={{ background: "var(--color-surface-2)" }}>
+        <div className="rounded-[10px] px-4 py-3" style={{ background: "var(--color-surface-2)" }}>
           <Markdown text={text} />
         </div>
       )}
       <div className="mt-3 flex gap-2">
-        <Button onClick={() => void run("approve")} disabled={busy !== null}>
-          {busy === "approve" ? <SpinnerIcon className="h-4 w-4" /> : <DrawnCheck className="h-4 w-4" />}
+        <button type="button" className="tap tap-text tap-go" onClick={() => void run("approve")} disabled={busy !== null}>
+          {busy === "approve" && <SpinnerIcon className="h-4 w-4" />}
           {t("وافق ونفّذ")}
-        </Button>
-        <Button variant="danger" onClick={() => void run("reject")} disabled={busy !== null}>
+        </button>
+        <button type="button" className="tap tap-text" onClick={() => void run("reject")} disabled={busy !== null}>
           {t("ارفض")}
-        </Button>
+        </button>
         <p className="ms-auto self-center text-xs" style={{ color: "var(--color-ink-muted)" }}>
           {t("لسا ما تغيّر شي بمجلدك.")}
         </p>
@@ -648,13 +596,14 @@ function PlanApproval({ plan, onApprove, onReject }: { plan: string; onApprove: 
 
 function BackLink({ onClick }: { onClick: () => void }) {
   return (
-    <motion.button whileHover={{ x: 3 }} onClick={onClick} className="text-sm" style={{ color: "var(--color-ink-muted)" }}>
-      {t("→ رجوع للمهام")}
-    </motion.button>
+    <button type="button" onClick={onClick} className="tap tap-text on-bg -ms-2">
+      <ChevronDownIcon className="h-4 w-4 rotate-90 rtl:-rotate-90" />
+      {t("المهام")}
+    </button>
   );
 }
 
-function BlockView({
+const BlockView = memo(function BlockView({
   block,
   onResolve,
 }: {
@@ -664,8 +613,10 @@ function BlockView({
   if (block.kind === "message") return <Markdown text={block.text} />;
   if (block.kind === "plan") {
     return (
-      <div className="rounded-2xl px-4 py-3.5" style={{ background: "var(--color-surface)" }}>
-        <BracketLabel className="mb-2 block">{t("الخطة")}</BracketLabel>
+      <div className="page-panel px-5 py-4">
+        <p className="mb-2 text-[13px] font-semibold" style={{ color: "var(--color-ink-muted)" }}>
+          {t("الخطة")}
+        </p>
         <Markdown text={block.text} />
       </div>
     );
@@ -690,7 +641,7 @@ function BlockView({
   }
   return (
     <div
-      className="flex items-start gap-2 rounded-2xl border px-4 py-3 text-sm"
+      className="flex items-start gap-2 rounded-[14px] border px-4 py-3 text-sm"
       style={{ borderColor: "var(--color-danger)", color: "var(--color-danger)" }}
     >
       <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
@@ -707,4 +658,4 @@ function BlockView({
       )}
     </div>
   );
-}
+});

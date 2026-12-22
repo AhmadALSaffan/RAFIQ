@@ -5,7 +5,6 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import { getRadioToday, makeRadioEpisode, markRadioHeard, radioChat, type RadioEpisode } from "../../lib/api";
 import { speakReply, stopSpeaking, useSpeaking } from "../../lib/speech";
 import { notify } from "../../lib/toast";
@@ -103,7 +102,7 @@ export function RadioCard() {
         {playing && (
           <span className="flex h-6 items-center gap-0.5" aria-hidden>
             {[0, 1, 2, 3, 4].map((i) => (
-              <motion.i key={i} className="block w-1 rounded-full" style={{ background: "var(--color-accent)", height: 22 }} animate={{ scaleY: [0.3, 1, 0.45, 0.8, 0.3] }} transition={{ duration: 1.1, repeat: Infinity, delay: i * 0.12 }} />
+              <i key={i} className="loop-bars block w-1 rounded-[8px]" style={{ background: "var(--color-accent)", height: 22, animationDelay: `${i * 0.12}s` }} />
             ))}
           </span>
         )}

@@ -84,7 +84,7 @@ export function WhatsNew() {
               type="button"
               onClick={close}
               aria-label={t("إغلاق")}
-              className="absolute end-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-full transition-colors"
+              className="absolute end-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-[10px] transition-colors"
               style={{ background: "color-mix(in oklch, black 45%, transparent)", color: "white" }}
             >
               <IconX size={16} />
@@ -96,7 +96,7 @@ export function WhatsNew() {
               <Video news={news} />
             )}
 
-            <div className="min-h-0 overflow-y-auto px-7 pb-6 pt-5">
+            <div className="min-h-0 overflow-y-auto px-7 pb-5 pt-4">
               <p className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: "var(--color-accent)" }}>
                 <IconSparkles size={14} />
                 {t("الجديد بـ رفيق {0}", { 0: version })}
@@ -104,7 +104,7 @@ export function WhatsNew() {
               <h2 className="mt-1.5 text-2xl font-extrabold leading-snug" style={{ fontFamily: "var(--font-display)" }}>
                 {news.title()}
               </h2>
-              <ul className="mt-4 flex flex-col gap-2.5">
+              <ul className="mt-3 flex flex-col gap-2">
                 {news.points().map((point, i) => (
                   <motion.li
                     key={point}
@@ -118,7 +118,7 @@ export function WhatsNew() {
                   </motion.li>
                 ))}
               </ul>
-              <div className="mt-6 flex flex-wrap items-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button variant="accent" onClick={close}>
                   {t("يلا نجرّب")}
                 </Button>

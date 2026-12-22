@@ -255,7 +255,7 @@ function Editor({ start, onClose, onSaved }: { start: Mode; onClose: () => void;
           onClick={close}
           aria-label={t("إغلاق")}
           title={confirmClose ? t("في تعديلات ما انحفظت — اضغط كمان مرة لتسكّر بدونها") : t("إغلاق")}
-          className="flex items-center gap-1 rounded-full p-2 text-xs transition-colors hover:bg-[var(--color-surface)]"
+          className="flex items-center gap-1 rounded-[8px] p-2 text-xs transition-colors hover:bg-[var(--color-surface)]"
           style={{ color: confirmClose ? "var(--color-danger)" : "var(--color-ink-muted)" }}
         >
           {confirmClose && <span>{t("سكّر بدون حفظ؟")}</span>}
@@ -289,7 +289,7 @@ function Editor({ start, onClose, onSaved }: { start: Mode; onClose: () => void;
                     onClick={() => void removeFile(file.path)}
                     aria-label={t("احذف الملف")}
                     title={t("احذف الملف")}
-                    className="rounded-full p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface-2)] focus-visible:opacity-100 group-hover:opacity-100"
+                    className="rounded-[8px] p-1.5 opacity-0 transition-opacity hover:bg-[var(--color-surface-2)] focus-visible:opacity-100 group-hover:opacity-100"
                     style={{ color: "var(--color-ink-muted)" }}
                   >
                     <TrashIcon className="h-3.5 w-3.5" />
@@ -413,7 +413,7 @@ function Editor({ start, onClose, onSaved }: { start: Mode; onClose: () => void;
               {check.commands.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1" dir="ltr">
                   {check.commands.map((c) => (
-                    <code key={c.name} title={c.description} className="rounded-full border px-2 py-0.5 text-[11px]" style={{ borderColor: "var(--color-border)" }}>
+                    <code key={c.name} title={c.description} className="rounded-[8px] border px-2 py-0.5 text-[11px]" style={{ borderColor: "var(--color-border)" }}>
                       /{c.name}
                     </code>
                   ))}
@@ -444,7 +444,7 @@ function CheckBadge({ check }: { check: SkillCheck }) {
   const warnings = check.warnings.length;
   const color = errors ? "var(--color-danger)" : warnings ? "var(--color-pending)" : "var(--color-success)";
   return (
-    <span className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs" style={{ borderColor: "var(--color-border)", color }}>
+    <span className="flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-xs" style={{ borderColor: "var(--color-border)", color }}>
       {errors || warnings ? <AlertIcon className="h-3.5 w-3.5" /> : <CheckCircleIcon className="h-3.5 w-3.5" />}
       {errors ? t("{0} خطأ", { 0: errors }) : warnings ? t("{0} ملاحظة", { 0: warnings }) : t("سليمة")}
     </span>

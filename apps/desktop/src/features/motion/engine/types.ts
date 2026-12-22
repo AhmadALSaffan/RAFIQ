@@ -118,10 +118,12 @@ export interface Anim3 {
 
 export type Material3Name =
   | "chrome" | "gold" | "metal" | "glass" | "frosted" | "plastic" | "clay" | "rubber" | "matte"
-  | "neon" | "holographic" | "toon" | "wire" | "glow";
+  | "neon" | "holographic" | "toon" | "wire" | "glow" | "foil";
 
 export interface Material3 {
   preset?: Material3Name;
+  /** Tile the maps this many times across (u, v): a road's asphalt, a lawn, a brick wall. */
+  repeat?: [number, number];
   color?: ColorRef;
   metalness?: number;
   roughness?: number;
@@ -143,6 +145,8 @@ export interface Material3 {
   normalMap?: string;
   roughnessMap?: string;
   emissiveMap?: string;
+  /** A greyscale picture: white shows, black is see-through (a cloud layer, a decal). */
+  alphaMap?: string;
 }
 
 export type Object3Kind =
@@ -241,6 +245,8 @@ export interface Object3 {
   arcs?: { from: [number, number]; to: [number, number]; color?: ColorRef; at?: number; duration?: number }[];
   markers?: [number, number][];
   atmosphere?: ColorRef;
+  /** A sphere's planetary rings (Saturn-like by default), sizes in planet radii. */
+  rings?: boolean | { inner?: number; outer?: number; color?: string };
   // blob
   noise?: number;
   speed?: number;
@@ -294,7 +300,60 @@ export interface Light3 {
   shadow?: boolean;
 }
 
-export type Environment3 = "studio" | "city" | "sunset" | "night" | "dawn" | "none";
+export type Environment3 = "studio" | "city" | "sunset" | "night" | "dawn" | "sky" | "none";
+
+/** The light and reflections around a 3D scene (and, optionally, what is seen behind it). */
+export interface EnvironmentSpec3 {
+  preset?: Environment3;
+  intensity?: number;
+  rotation?: number;
+  /** A 360° panorama (an equirectangular image asset, 2:1) to light and reflect the scene. */
+  map?: string;
+  /** Show the panorama (or the "sky") behind the scene; default true with a map, false otherwise. */
+  background?: boolean;
+  /** Blur of that backdrop, 0 (sharp) to 1. */
+  blur?: number;
+  /** Roll of the panorama's equator, degrees, about the axis through its centre (a band of sky on a slant). */
+  tilt?: number;
+  /** How much a faint star map is lifted (×, with a gentle curve) so its Milky Way shows. */
+  boost?: number;
+  /** Stand the scene on the panorama's own ground (true, or the camera height it was shot
+   *  from and how far its ground reaches, in scene units). */
+  ground?: boolean | { height?: number; radius?: number };
+  /** "sky": the sun's height above the horizon and its compass direction, in degrees. */
+  sun?: [number, number];
+  /** "sky": haze, 1 (clear) to 10 (hazy). */
+  turbidity?: number;
+}
+
+export interface Grade3 {
+  look?: "natural" | "cinematic" | "teal-orange" | "warm-film" | "cool-night" | "bleach-bypass" | "documentary";
+  contrast?: number;
+  saturation?: number;
+  warmth?: number;
+  tint?: number;
+  lift?: number;
+  gain?: number;
+}
+
+export interface Post3 {
+  bloom?: number;
+  /** Linear brightness above which things glow (1 = white). */
+  bloomThreshold?: number;
+  vignette?: number;
+  grain?: number;
+  /** Ambient occlusion: contact shadows in creases and where objects meet, 0–1. */
+  ao?: number;
+  /** How far (world units) occlusion reaches. */
+  aoRadius?: number;
+  /** Depth of field: focus on an object (its id) or a distance; amount 0–1. */
+  dof?: { focus?: string | number; amount?: number };
+  /** Motion blur: the shutter open for this share of a frame (0.5 = film's 180° shutter). */
+  motionBlur?: number;
+  grade?: Grade3;
+  /** Lens colour fringing toward the edges, 0–1. */
+  chroma?: number;
+}
 
 export type Recipe3 =
   | "logoReveal" | "productSpin" | "particleText" | "galaxy" | "solarSystem" | "globeArcs" | "cardStack"
@@ -307,13 +366,19 @@ export interface Scene3D {
   seed?: number;
   /** Behind the 3D, inside the layer's box (default: transparent, the layers below show). */
   background?: Paint;
-  environment?: Environment3 | { preset: Environment3; intensity?: number; rotation?: number };
+  environment?: Environment3 | EnvironmentSpec3;
   fog?: { color?: ColorRef; near?: number; far?: number };
   exposure?: number;
+  /** How highlights roll off: aces (punchy), agx (natural, film-like), neutral, filmic. */
+  tone?: "aces" | "agx" | "neutral" | "filmic" | "none";
+  /** standard (default): the plain, fast render · high: the GPU finish (occlusion, HDR bloom,
+   *  depth of field, grading, motion blur) · ultra: + 2× supersampling, more motion-blur samples,
+   *  4K shadows. Playback stays fast; exports and checks get the full quality. */
+  quality?: "standard" | "high" | "ultra";
   camera?: Camera3;
   lights?: Light3[];
   objects?: Object3[];
-  post?: { bloom?: number; vignette?: number; grain?: number };
+  post?: Post3;
 }
 
 export type Blend =

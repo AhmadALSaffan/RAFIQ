@@ -167,7 +167,49 @@ class FilesystemWriteTool(Tool):
             target = _resolve(self.working_dir, args["path"])
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(args["content"], encoding="utf-8")
-            return ToolResult(ok=True, output=f"wrote {len(args['content'])} bytes to {target.name}")
+            return ToolResult(ok=True, output=f"wrote {len(args['content'])} bytes to {target.name}", file=target)
+        except PathEscapeError as e:
+            return ToolResult(ok=False, output=str(e))
+
+
+class FileMakeTool(FilesystemWriteTool):
+    """Writing a file in a chat with no folder: it lands in Rafiq's own documents folder, and
+    the user gets it as a card to save wherever they like. That folder is shared by every
+    chat, so a name that's taken gets a number unless the model means to replace the file."""
+
+    description = (
+        "Write a text file for the user (txt, md, csv, json, html, code…). This chat has no folder, "
+        "so it's saved in Rafiq's documents folder and shown to the user as a card they can download. "
+        "Give a short file name with its extension. Use it when the user asks for a file."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "The file's name, e.g. notes.txt"},
+            "content": {"type": "string"},
+            "replace": {"type": "boolean", "description": "true to replace a file you wrote before under this name (default: a new name is picked)"},
+        },
+        "required": ["path", "content"],
+    }
+
+    def _free(self, args: dict[str, Any]) -> dict[str, Any]:
+        target = _resolve(self.working_dir, str(args.get("path", "")))
+        if args.get("replace") is True or not target.exists():
+            return args
+        n = 2
+        while (other := target.with_name(f"{target.stem} ({n}){target.suffix}")).exists():
+            n += 1
+        return {**args, "path": other.relative_to(self.working_dir.resolve()).as_posix()}
+
+    async def preview(self, args: dict[str, Any]) -> str | None:
+        try:
+            return await super().preview(self._free(args))
+        except PathEscapeError:
+            return None
+
+    async def run(self, args: dict[str, Any]) -> ToolResult:
+        try:
+            return await super().run(self._free(args))
         except PathEscapeError as e:
             return ToolResult(ok=False, output=str(e))
 

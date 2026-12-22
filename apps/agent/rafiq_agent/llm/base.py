@@ -1,4 +1,6 @@
+import json
 import os
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,6 +35,43 @@ class StreamEvent:
     # The reply hit the output limit (finish_reason "length") — whatever came is incomplete,
     # tool calls included, even though they're reported as tool calls.
     truncated: bool = False
+    # A tool call that's still being written: its name, and the file it's for once that's known.
+    # Only for showing; the call itself comes whole in `tool_calls`.
+    preparing: tuple[str, str | None] | None = None
+
+
+# The file a half-written call is about: the first `"path": "…"` in its arguments.
+_PATH = re.compile(r'"path"\s*:\s*("(?:[^"\\]|\\.)*")')
+# The path comes first in every tool's schema; past this many characters it isn't coming.
+_PATH_WITHIN = 2_000
+
+
+class CallPeek:
+    """Watches one tool call arrive and says what's worth showing, once each: the tool's name,
+    then the file it's writing."""
+
+    def __init__(self) -> None:
+        self.name = ""
+        self._head = ""
+        self._done = False
+
+    def feed(self, name: str | None, arguments: str | None) -> tuple[str, str | None] | None:
+        new = None
+        if name and not self.name:
+            self.name = name
+            new = (name, None)
+        if self._done or not arguments:
+            return new
+        self._head += arguments
+        if found := _PATH.search(self._head):
+            self._done = True
+            try:
+                return (self.name, json.loads(found.group(1)))
+            except json.JSONDecodeError:
+                return new
+        if len(self._head) > _PATH_WITHIN:
+            self._done = True
+        return new
 
 
 def litellm_model_string(provider: str, model_id: str) -> str:
@@ -186,6 +225,7 @@ class LlmProvider:
         # Accumulate partial tool-call argument strings by index; emit them once the stream ends,
         # since some providers finish a tool-call turn with "stop" rather than "tool_calls".
         pending_tool_calls: dict[int, dict[str, str]] = {}
+        peeks: dict[int, CallPeek] = {}
         finish_reason: str | None = None
         counted: Any = None
         produced: list[str] = []  # what came back, in case the provider reports no usage
@@ -211,6 +251,9 @@ class LlmProvider:
                     slot["name"] = tc.function.name
                 if tc.function and tc.function.arguments:
                     slot["arguments"] += tc.function.arguments
+                if tc.function and (seen := peeks.setdefault(index, CallPeek()).feed(tc.function.name, tc.function.arguments)):
+                    first = first or time.monotonic()
+                    yield StreamEvent(preparing=seen)
 
             if choice.finish_reason:
                 finish_reason = choice.finish_reason

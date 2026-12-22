@@ -116,7 +116,7 @@ export function FullPreview({ scene, kit, start = 0, onClose }: { scene: Scene; 
           aria-label={t("الزمن")}
         />
         <div className="flex items-center gap-3" dir="ltr">
-          <button type="button" onClick={() => setPlaying((p) => !p)} className="rounded-full p-2" style={{ background: "#fff", color: "#000" }} aria-label={playing ? t("إيقاف") : t("تشغيل")}>
+          <button type="button" onClick={() => setPlaying((p) => !p)} className="rounded-[8px] p-2" style={{ background: "#fff", color: "#000" }} aria-label={playing ? t("إيقاف") : t("تشغيل")}>
             {playing ? <PauseIcon className="h-5 w-5" /> : <PlayIcon className="h-5 w-5" />}
           </button>
           <span className="num text-sm">
@@ -126,16 +126,16 @@ export function FullPreview({ scene, kit, start = 0, onClose }: { scene: Scene; 
             {comp.width}×{comp.height} · {comp.fps}fps
           </span>
           <div className="flex-1" />
-          <button type="button" onClick={() => setLoop((l) => !l)} className="rounded-full border px-3 py-1 text-xs" style={{ borderColor: loop ? "#fff" : "rgba(255,255,255,.3)" }}>
+          <button type="button" onClick={() => setLoop((l) => !l)} className="rounded-[8px] border px-3 py-1 text-xs" style={{ borderColor: loop ? "#fff" : "rgba(255,255,255,.3)" }}>
             {t("تكرار")}
           </button>
-          <button type="button" onClick={() => setActual((a) => !a)} className="rounded-full border px-3 py-1 text-xs" style={{ borderColor: actual ? "#fff" : "rgba(255,255,255,.3)" }}>
+          <button type="button" onClick={() => setActual((a) => !a)} className="rounded-[8px] border px-3 py-1 text-xs" style={{ borderColor: actual ? "#fff" : "rgba(255,255,255,.3)" }}>
             {actual ? t("ملء الشاشة") : t("الحجم الحقيقي")}
           </button>
-          <button type="button" onClick={() => setSound((s) => !s)} className="rounded-full p-1.5" style={{ opacity: sound ? 1 : 0.4 }} aria-label={t("الصوت")} title={t("الصوت")}>
+          <button type="button" onClick={() => setSound((s) => !s)} className="rounded-[8px] p-1.5" style={{ opacity: sound ? 1 : 0.4 }} aria-label={t("الصوت")} title={t("الصوت")}>
             <VolumeIcon className="h-5 w-5" />
           </button>
-          <button type="button" onClick={() => onClose(time)} className="rounded-full p-1.5" aria-label={t("إغلاق")} title={t("إغلاق (Esc)")}>
+          <button type="button" onClick={() => onClose(time)} className="rounded-[8px] p-1.5" aria-label={t("إغلاق")} title={t("إغلاق (Esc)")}>
             <XIcon className="h-5 w-5" />
           </button>
         </div>

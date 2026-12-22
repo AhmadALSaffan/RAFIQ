@@ -123,3 +123,21 @@ async def test_notes_api_round_trip(client, monkeypatch, tmp_path):
     assert exported.status_code == 200 and word.read_bytes()[:2] == b"PK"
     await client.post("/notes/pin", json={"path": "شغل/تجربة.md", "pinned": False}, headers=AUTH)
     assert Path(tree["root"]).name == "notes"
+
+
+def test_the_list_reads_a_note_again_only_when_it_changed(tmp_path, monkeypatch):
+    (tmp_path / "work").mkdir()
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "hidden.md").write_text("# no", encoding="utf-8")
+    note = tmp_path / "work" / "a.md"
+    note.write_text("# First\n\nhello", encoding="utf-8")
+    assert [(e.path, e.kind, e.title, e.excerpt) for e in notes.tree(tmp_path)] == [("work", "dir", "work", ""), ("work/a.md", "note", "First", "hello")]
+
+    reads: list[str] = []
+    real = notes.title_of
+    monkeypatch.setattr(notes, "title_of", lambda text, fallback: reads.append(fallback) or real(text, fallback))
+    notes.tree(tmp_path)
+    assert reads == []
+    note.write_text("# Second title\n\nhello", encoding="utf-8")
+    assert notes.tree(tmp_path)[1].title == "Second title"
+    assert reads == ["a"]

@@ -3,19 +3,19 @@
  * an example for every idea, and a button to the place where it happens.
  */
 
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import { t } from "../i18n";
-import { easeOutExpo } from "../lib/motion";
-import { Illustration, type Scene } from "../components/Illustration";
+import { PageTop } from "../components/PageTop";
+import { Reveal } from "../components/ui";
 import {
   AlertIcon,
   ChatIcon,
+  ChevronDownIcon,
   FolderIcon,
   GlobeIcon,
   HelpIcon,
   ModelsIcon,
-  MovieIcon,
   PaperclipIcon,
   PlugIcon,
   ShieldIcon,
@@ -29,7 +29,6 @@ type Section = {
   id: string;
   title: string;
   Icon: typeof ChatIcon;
-  scene?: Scene;
   body: string[];
   points?: string[];
   example?: { label: string; text: string };
@@ -37,9 +36,9 @@ type Section = {
 };
 
 const START = [
-  { n: "1", title: t("اربط موديل"), body: t("الموديل هو «العقل». سجّل دخول بحساب GitHub Copilot، أو حط مفتاح من شركة متل Anthropic أو OpenAI."), go: "/models", label: t("افتح النماذج") },
-  { n: "2", title: t("اختار مجلد"), body: t("من زر المجلد فوق المحادثة اختار المجلد اللي بدك رفيق يشتغل فيه. ما بيلمس شي براته."), go: "/chat", label: t("افتح محادثة") },
-  { n: "3", title: t("اكتب طلبك"), body: t("احكي معه متل ما بتحكي مع شخص: شو بدك، وكيف بدك ياه. هو بيخطط وبينفّذ وبيرجعلك."), go: "/chat", label: t("ابدأ") },
+  { Icon: ModelsIcon, title: t("اربط موديل"), body: t("الموديل هو «العقل». سجّل دخول بحساب GitHub Copilot، أو حط مفتاح من شركة متل Anthropic أو OpenAI."), go: "/models", label: t("افتح النماذج") },
+  { Icon: FolderIcon, title: t("اختار مجلد"), body: t("من زر المجلد فوق المحادثة اختار المجلد اللي بدك رفيق يشتغل فيه. ما بيلمس شي براته."), go: "/chat", label: t("افتح محادثة") },
+  { Icon: ChatIcon, title: t("اكتب طلبك"), body: t("احكي معه متل ما بتحكي مع شخص: شو بدك، وكيف بدك ياه. هو بيخطط وبينفّذ وبيرجعلك."), go: "/chat", label: t("ابدأ") },
 ];
 
 const SECTIONS: Section[] = [
@@ -47,7 +46,6 @@ const SECTIONS: Section[] = [
     id: "what",
     title: t("شو هو رفيق؟"),
     Icon: HelpIcon,
-    scene: "welcome",
     body: [
       t("برامج المحادثة العادية بتحكي معك بس. رفيق بيحكي وبيشتغل: بيقرأ ملفاتك، بيكتب ملفات جديدة، بيشغّل برامج، بيتصفّح الإنترنت، وبيصمّم واجهات وفيديوهات — على جهازك."),
       t("فكّر فيه هيك: الموديل هو العقل اللي بيفكّر، ورفيق هو الإيدين والأدوات اللي بتخلّي هالعقل يعمل شي حقيقي. هالنوع من البرامج اسمه «وكيل» (Agent)."),
@@ -57,7 +55,6 @@ const SECTIONS: Section[] = [
     id: "model",
     title: t("شو يعني موديل، ومن وين بجيبه؟"),
     Icon: ModelsIcon,
-    scene: "models",
     body: [t("الموديل هو الذكاء الاصطناعي نفسه (متل Claude أو GPT أو Gemini). رفيق ما بيجي معه موديل — إنت بتختار واحد وبتربطه، وفي ثلاث طرق:")],
     points: [
       t("حساب GitHub Copilot: إذا عندك اشتراك، سجّل دخول بضغطة وخلص. أسهل طريقة."),
@@ -70,7 +67,6 @@ const SECTIONS: Section[] = [
     id: "ask",
     title: t("كيف بطلب منه شي؟"),
     Icon: ChatIcon,
-    scene: "chat",
     body: [t("اكتب بالعربي أو بأي لغة، متل ما بتشرح لزميل شاطر بس ما بيعرف شي عن شغلك. كل ما وضّحت أكتر، بيطلع الشغل أحسن.")],
     points: [
       t("قول شو بدك بالنتيجة، مش بس الخطوة: «بدي صفحة تعرض منتجاتي» أحسن من «اعمل ملف html»."),
@@ -117,7 +113,6 @@ const SECTIONS: Section[] = [
     id: "chat-or-task",
     title: t("محادثة ولا مهمة؟"),
     Icon: TasksIcon,
-    scene: "tasks",
     body: [t("المحادثة للأخذ والرد. المهمة لشغلة طويلة بتعطيه ياها وبيخلصها لحاله بالخلفية — وفيك تشغّل كذا مهمة بنفس الوقت وتكمّل شغلك.")],
     points: [t("بالمحادثة اكتب # واسم مهمة لتشير عليها، أو اطلب منه يعمل مهام."), t("المهام المجدولة بتشتغل لحالها بوقت بتحدده (كل يوم الصبح مثلاً).")],
     go: { label: t("المهام"), to: "/tasks" },
@@ -164,7 +159,6 @@ const SECTIONS: Section[] = [
     id: "integrations",
     title: t("وصّله بخدماتك"),
     Icon: PlugIcon,
-    scene: "connect",
     body: [t("من الإعدادات ← MCP بتختار خدمة وبتسجّل دخول بضغطة — بعدها بيقدر يقرأ ويعدّل فيها بإذنك.")],
     go: { label: t("خوادم MCP"), to: "/settings?tab=mcp" },
   },
@@ -205,154 +199,111 @@ const WORDS: [string, string][] = [
 
 export function GuidePage() {
   const navigate = useNavigate();
+  const [open, setOpen] = useState<string | null>(SECTIONS[0].id);
+  const line = (id: string, title: string, Icon: typeof ChatIcon, index: number, children: ReactNode) => (
+    <li key={id} className="agent" data-open={open === id} style={{ ["--i" as string]: Math.min(index, 10) }}>
+      <button type="button" className="agent-line" aria-expanded={open === id} aria-controls={`guide-${id}`} onClick={() => setOpen(open === id ? null : id)}>
+        <span className="agent-logo">
+          <Icon className="h-[18px] w-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1 text-[15px] font-semibold leading-snug">{title}</span>
+        <ChevronDownIcon className="agent-chev" />
+      </button>
+      <Reveal open={open === id}>
+        <div id={`guide-${id}`} className="agent-set guide-text">
+          {children}
+        </div>
+      </Reveal>
+    </li>
+  );
+
   return (
-    <div className="mx-auto flex w-full max-w-6xl gap-10 px-6 py-8">
-      <nav className="sticky top-6 hidden h-fit w-52 shrink-0 lg:block" aria-label={t("محتوى الدليل")}>
-        <p className="mb-2 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-          ( {t("المحتوى")} )
-        </p>
-        <ul className="flex flex-col gap-0.5 text-sm">
-          {[...SECTIONS.map((s) => [s.id, s.title]), ["keys", t("اختصارات")], ["words", t("كلمات رح تشوفها")]].map(([id, title]) => (
-            <li key={id}>
-              <a href={`#guide-${id}`} onClick={(e) => (e.preventDefault(), document.getElementById(`guide-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))} className="block rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[var(--color-surface)]" style={{ color: "var(--color-ink-muted)" }}>
-                {title}
-              </a>
+    <div className="home home-slim">
+      <PageTop title={t("الدليل.")} line={t("من الصفر، وبكلام بسيط")} person="thinking" />
+
+      <div className="page-panel">
+        <ol className="ways p-3">
+          {START.map((s) => (
+            <li key={s.title} className="contents">
+              <button type="button" className="way" onClick={() => navigate(s.go)}>
+                <s.Icon />
+                <b>{s.title}</b>
+                <small>{s.body}</small>
+                <span className="mt-2 text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
+                  {s.label}
+                </span>
+              </button>
             </li>
           ))}
-        </ul>
-      </nav>
-
-      <article className="flex min-w-0 flex-1 flex-col gap-6">
-        <header className="flex items-center gap-6">
-          <Illustration scene="thinking" size={130} />
-          <div>
-            <h1 className="text-3xl font-bold">{t("كيف بيشتغل رفيق")}</h1>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-              {t("ما بتحتاج تعرف شي عن الذكاء الاصطناعي. هالصفحة بتشرحلك كل شي بكلام بسيط، وكل فكرة معها زر بياخدك لمكانها.")}
-            </p>
-          </div>
-        </header>
-
-        <section aria-labelledby="guide-start" className="rounded-3xl p-6" style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}>
-          <h2 id="guide-start" className="text-lg font-bold">
-            {t("ابدأ بثلاث خطوات")}
-          </h2>
-          <ol className="mt-4 grid gap-3 md:grid-cols-3">
-            {START.map((s) => (
-              <li key={s.n} className="flex flex-col gap-2 rounded-2xl p-4" style={{ background: "color-mix(in oklch, var(--color-on-inverse) 8%, transparent)" }}>
-                <span className="num text-2xl font-bold" style={{ color: "var(--color-accent)" }} aria-hidden="true">
-                  {s.n}
-                </span>
-                <h3 className="font-bold">{s.title}</h3>
-                <p className="flex-1 text-sm leading-relaxed opacity-80">{s.body}</p>
-                <button type="button" onClick={() => navigate(s.go)} className="self-start rounded-full px-3 py-1.5 text-xs font-medium" style={{ background: "var(--color-on-inverse)", color: "var(--color-inverse)" }}>
-                  {s.label}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {SECTIONS.map((s, i) => (
-          <motion.section
-            key={s.id}
-            id={`guide-${s.id}`}
-            aria-labelledby={`guide-${s.id}-title`}
-            initial={{ opacity: 0, y: 8 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-40px" }}
-            transition={{ duration: 0.35, ease: easeOutExpo, delay: i === 0 ? 0.05 : 0 }}
-            className="scroll-mt-6 rounded-3xl p-6"
-            style={{ background: "var(--color-surface)" }}
-          >
-            <div className="flex gap-5">
-              <div className="min-w-0 flex-1">
-                <h2 id={`guide-${s.id}-title`} className="flex items-center gap-2.5 text-lg font-bold">
-                  <s.Icon className="h-5 w-5 shrink-0" style={{ color: "var(--color-ink-muted)" }} />
-                  {s.title}
-                </h2>
-                {s.body.map((p, j) => (
-                  <p key={j} className="mt-3 max-w-2xl text-[15px] leading-relaxed">
-                    {p}
-                  </p>
+        </ol>
+        <ul className="agents border-t" style={{ borderColor: "var(--color-border)" }}>
+          {SECTIONS.map((s, i) =>
+            line(
+              s.id,
+              s.title,
+              s.Icon,
+              i,
+              <>
+                {s.body.map((p) => (
+                  <p key={p}>{p}</p>
                 ))}
                 {s.points && (
-                  <ul className="mt-3 flex max-w-2xl flex-col gap-2">
-                    {s.points.map((p, j) => (
-                      <li key={j} className="flex gap-2.5 text-[15px] leading-relaxed">
-                        <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--color-accent)" }} aria-hidden="true" />
-                        {p}
-                      </li>
+                  <ul>
+                    {s.points.map((p) => (
+                      <li key={p}>{p}</li>
                     ))}
                   </ul>
                 )}
                 {s.example && (
-                  <figure className="mt-4 max-w-2xl rounded-2xl p-4" style={{ background: "var(--color-surface-2)" }}>
-                    <figcaption className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-                      ( {s.example.label} )
-                    </figcaption>
-                    <p className="mt-1 text-[15px] leading-relaxed">«{s.example.text}»</p>
+                  <figure>
+                    <figcaption>{s.example.label}</figcaption>«{s.example.text}»
                   </figure>
                 )}
                 {s.go && (
-                  <button
-                    type="button"
-                    onClick={() => navigate(s.go!.to)}
-                    className="mt-4 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--color-surface-2)]"
-                    style={{ border: "1px solid var(--color-border)" }}
-                  >
-                    {s.go.label} ←
+                  <button type="button" className="tap tap-text tap-field" onClick={() => navigate(s.go!.to)}>
+                    {s.go.label}
                   </button>
                 )}
-              </div>
-              {s.scene && (
-                <div className="hidden shrink-0 md:block">
-                  <Illustration scene={s.scene} size={120} />
+              </>,
+            ),
+          )}
+          {line(
+            "keys",
+            t("اختصارات"),
+            TerminalIcon,
+            10,
+            <dl className="set-lines">
+              {KEYS.map(([key, what]) => (
+                <div key={key} className="flex min-h-10 items-center justify-between gap-3">
+                  <dt>{what}</dt>
+                  <dd>
+                    <kbd className="rounded-[7px] border px-1.5 py-0.5 font-mono text-xs" dir="ltr" style={{ borderColor: "var(--color-border)" }}>
+                      {key}
+                    </kbd>
+                  </dd>
                 </div>
-              )}
-            </div>
-          </motion.section>
-        ))}
-
-        <section id="guide-keys" aria-labelledby="guide-keys-title" className="scroll-mt-6 rounded-3xl p-6" style={{ background: "var(--color-surface)" }}>
-          <h2 id="guide-keys-title" className="text-lg font-bold">
-            {t("اختصارات")}
-          </h2>
-          <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-            {KEYS.map(([key, what]) => (
-              <div key={key} className="flex items-center justify-between gap-3 border-b py-1.5 text-sm" style={{ borderColor: "var(--color-border)" }}>
-                <dt>{what}</dt>
-                <dd>
-                  <kbd className="rounded-md border px-1.5 py-0.5 font-mono text-xs" dir="ltr" style={{ borderColor: "var(--color-border)" }}>
-                    {key}
-                  </kbd>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
-        <section id="guide-words" aria-labelledby="guide-words-title" className="scroll-mt-6 rounded-3xl p-6" style={{ background: "var(--color-surface)" }}>
-          <h2 id="guide-words-title" className="text-lg font-bold">
-            {t("كلمات رح تشوفها")}
-          </h2>
-          <dl className="mt-3 flex flex-col gap-3">
-            {WORDS.map(([word, meaning]) => (
-              <div key={word}>
-                <dt className="text-sm font-bold">{word}</dt>
-                <dd className="text-sm leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
-                  {meaning}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
-        <p className="flex items-center gap-2 text-sm" style={{ color: "var(--color-ink-muted)" }}>
-          <MovieIcon className="h-4 w-4" />
-          {t("بعد ما تخلص الدليل، أحسن طريقة تتعلّم فيها: افتح محادثة واطلب منه شي صغير.")}
-        </p>
-      </article>
+              ))}
+            </dl>,
+          )}
+          {line(
+            "words",
+            t("كلمات رح تشوفها"),
+            HelpIcon,
+            10,
+            <dl>
+              {WORDS.map(([word, meaning]) => (
+                <div key={word} className="py-1.5">
+                  <dt className="inline font-semibold">{word}</dt>
+                  <dd className="inline" style={{ color: "var(--color-ink-muted)" }}>
+                    {" — "}
+                    {meaning}
+                  </dd>
+                </div>
+              ))}
+            </dl>,
+          )}
+        </ul>
+      </div>
     </div>
   );
 }

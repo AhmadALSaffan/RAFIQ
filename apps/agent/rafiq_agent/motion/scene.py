@@ -151,7 +151,7 @@ def _scene3d_errors(spec: dict[str, Any], assets: dict[str, Any], where: str) ->
             if obj.get("asset") and obj["asset"] not in assets:
                 errors.append({"path": f"{at}/asset", "message": f"no asset {obj['asset']!r}"})
             material = obj.get("material") if isinstance(obj.get("material"), dict) else {}
-            for field, key in [("texture", obj.get("texture"))] + [(f"material/{m}", material.get(m)) for m in ("map", "bumpMap", "normalMap", "roughnessMap", "emissiveMap")]:
+            for field, key in [("texture", obj.get("texture"))] + [(f"material/{m}", material.get(m)) for m in ("map", "bumpMap", "normalMap", "roughnessMap", "emissiveMap", "alphaMap")]:
                 if key and key not in assets:
                     errors.append({"path": f"{at}/{field}", "message": f"no asset {key!r} — add the picture first (motion_fetch_image with its link, or motion_stock)"})
             if kind in ("model", "image") and not obj.get("asset"):
@@ -165,6 +165,9 @@ def _scene3d_errors(spec: dict[str, Any], assets: dict[str, Any], where: str) ->
             walk(obj.get("children") or [], f"{at}/children")
 
     walk(spec.get("objects") or [], f"{where}/objects")
+    env = spec.get("environment")
+    if isinstance(env, dict) and env.get("map") and env["map"] not in assets:
+        errors.append({"path": f"{where}/environment/map", "message": f"no asset {env['map']!r} — add the 360° picture first (motion_fetch_image)"})
     if particles > 100_000:
         errors.append({"path": f"{where}/objects", "message": f"{particles} particles in one scene — keep it under 100000"})
     return errors

@@ -3,16 +3,21 @@
  * the speed. For choosing a model; nothing here is saved.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { compareModels, listModels, type CompareEvent, type CompareResult } from "../lib/api";
-import type { LlmModel } from "../lib/types";
-import { fieldDir, messageDir } from "../lib/bidi";
+import { compareModels, type CompareEvent, type CompareResult } from "../lib/api";
+import { useCell } from "../lib/cached";
+import { modelsCell } from "../lib/lists";
+import { steady } from "../lib/steady";
+import { messageDir } from "../lib/bidi";
 import { easeOutExpo } from "../lib/motion";
 import { Markdown } from "../components/Markdown";
-import { PageHeader } from "../components/Page";
-import { Button, ErrorText } from "../components/ui";
+import { BrandMark } from "../components/BrandMark";
+import { PageTop } from "../components/PageTop";
+import { ErrorText, LoadFailed } from "../components/ui";
 import { intlLocale, t } from "../i18n";
+import { AskBox } from "../components/AskBox";
+import { ModelMenu } from "../components/ModelMenu";
 
 type Side = { id: string; name: string; text: string; error?: string; result?: CompareResult };
 
@@ -39,9 +44,13 @@ function price(cost: number): string {
 }
 
 export function ComparePage() {
-  const [models, setModels] = useState<LlmModel[]>([]);
-  const [left, setLeft] = useState("");
-  const [right, setRight] = useState("");
+  const modelsList = useCell(modelsCell);
+  const models = useMemo(() => modelsList.data?.filter((m) => m.verify_ok !== false) ?? [], [modelsList.data]);
+  const [first, setLeft] = useState<string | null>(null);
+  const [second, setRight] = useState<string | null>(null);
+  // The first two until the user picks others.
+  const left = first ?? models[0]?.id ?? "";
+  const right = second ?? models[1]?.id ?? "";
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState("");
   const [sides, setSides] = useState<Side[]>([]);
@@ -49,17 +58,7 @@ export function ComparePage() {
   const [error, setError] = useState<string | null>(null);
   const stop = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    listModels()
-      .then((list) => {
-        const usable = list.filter((m) => m.verify_ok !== false);
-        setModels(usable);
-        setLeft(usable[0]?.id ?? "");
-        setRight(usable[1]?.id ?? "");
-      })
-      .catch(() => setModels([]));
-    return () => stop.current?.abort();
-  }, []);
+  useEffect(() => () => stop.current?.abort(), []);
 
   function onEvent(event: CompareEvent) {
     if (event.type === "start") setSides(event.seats.map((s) => ({ ...s, text: "" })));
@@ -77,82 +76,71 @@ export function ComparePage() {
     setSides([]);
     setError(null);
     setRunning(true);
+    const events = steady<CompareEvent>((list) => list.forEach(onEvent));
     try {
-      await compareModels(text, [left, right], onEvent, controller.signal);
+      await compareModels(text, [left, right], events.push, controller.signal);
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) setError(e instanceof Error ? e.message : String(e));
     } finally {
+      events.flush();
       setRunning(false);
     }
   }
 
   const muted = { color: "var(--color-ink-muted)" };
   const marks = winners(sides);
-  const picker = (value: string, set: (v: string) => void, label: string) => (
-    <select value={value} onChange={(e) => set(e.target.value)} aria-label={label} className="input min-w-48 flex-1 py-1.5 text-sm" disabled={running}>
-      {models.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.name}
-        </option>
-      ))}
-    </select>
-  );
-
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5 px-5 py-8 lg:px-8">
-      <PageHeader title={t("قارن نموذجين")} description={t("نفس السؤال لنموذجين جنب بعض: الجواب والسعر والسرعة. بتختار على شغلك إنت، مش على جدول أرقام.")} />
+    <div className="home">
+      <PageTop title={t("المقارنة.")} line={t("سؤال واحد، وجوابين جنب بعض")} person="models" writing={Boolean(question)} />
 
-      <div className="flex flex-col gap-3 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-        <div className="flex flex-wrap items-center gap-2">
-          {picker(left, setLeft, t("النموذج الأول"))}
-          <span className="text-xs" style={muted}>
-            {t("مقابل")}
-          </span>
-          {picker(right, setRight, t("النموذج التاني"))}
+      {modelsList.error && !modelsList.data && (
+        <div className="page-panel mb-3 p-4">
+          <LoadFailed text={t("ما قدرت أحمّل النماذج.")} error={modelsList.error} onRetry={() => void modelsList.refresh()} />
         </div>
-        <textarea
+      )}
+
+      <div className="relative z-[1] flex flex-col gap-2">
+        <AskBox
           value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void ask();
-            }
-          }}
-          rows={2}
-          dir={fieldDir(question)}
+          onChange={setQuestion}
+          label={t("السؤال")}
           placeholder={t("اكتب سؤال من شغلك…")}
-          aria-label={t("السؤال")}
-          className="input resize-none"
+          onSend={() => void ask()}
+          sendLabel={t("قارن")}
+          canSend={Boolean(left) && left !== right}
+          running={running}
+          onStop={() => stop.current?.abort()}
+          stopLabel={t("وقّف")}
+          tools={
+            <>
+              <ModelMenu models={models} value={left} onChange={setLeft} label={t("النموذج الأول")} disabled={running} />
+              <span className="shrink-0 px-1 text-xs" style={muted}>
+                {t("مقابل")}
+              </span>
+              <ModelMenu models={models} value={right} onChange={setRight} label={t("النموذج التاني")} disabled={running} />
+            </>
+          }
         />
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs" style={left === right && models.length ? { color: "var(--color-danger)" } : muted}>
-            {left === right && models.length ? t("اختار نموذجين مختلفين.") : t("كل نموذج بيتحسب عليه. ما بينحفظ شي من هون.")}
-          </p>
-          {running ? (
-            <Button variant="ghost" onClick={() => stop.current?.abort()}>
-              {t("وقّف")}
-            </Button>
-          ) : (
-            <Button variant="accent" onClick={() => void ask()} disabled={!question.trim() || !left || left === right}>
-              {t("قارن")}
-            </Button>
-          )}
-        </div>
+        <p className="px-1 text-[13px]" style={left === right && models.length ? { color: "var(--color-danger)" } : muted}>
+          {left === right && models.length ? t("اختار نموذجين مختلفين.") : t("كل نموذج بيتحسب عليه. ما بينحفظ شي من هون.")}
+        </p>
       </div>
 
       <ErrorText message={error} />
 
       {asked && (
-        <p className="text-base font-semibold" dir={messageDir(asked)}>
+        <p className="mt-7 text-[19px] font-bold leading-snug" dir={messageDir(asked)}>
           {asked}
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
         {sides.map((side) => (
-          <motion.article key={side.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: easeOutExpo }} className="flex min-w-0 flex-col gap-3 rounded-2xl p-4" style={{ background: "var(--color-surface)" }}>
-            <h2 className="text-sm font-bold">{side.name}</h2>
+          <motion.article key={side.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: easeOutExpo }} className="page-panel flex min-w-0 flex-col gap-3 p-5">
+            <h2 className="flex items-center gap-2.5 text-[15px] font-semibold">
+              <BrandMark provider={models.find((m) => m.id === side.id)?.provider ?? ""} className="h-[18px] w-[18px] shrink-0" />
+              <bdi className="truncate">{side.name}</bdi>
+            </h2>
             {side.error && (
               <p className="text-xs" style={{ color: "var(--color-danger)" }} role="alert">
                 {side.error}

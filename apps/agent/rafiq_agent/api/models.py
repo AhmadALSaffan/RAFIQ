@@ -20,12 +20,13 @@ from rafiq_agent.schemas.models import (
     ModelAuthUpdate,
     ModelCreate,
     ModelFallbackUpdate,
+    ModelKeyUpdate,
     ModelOut,
     PriceOut,
 )
 from rafiq_agent.storage.db import get_session
 from rafiq_agent.storage.models import AuthAccount, LlmModel
-from rafiq_agent.storage.secrets import delete_api_key, get_api_key, store_api_key
+from rafiq_agent.storage.secrets import delete_api_key, get_api_key, replace_api_key, store_api_key
 
 router = APIRouter(prefix="/models", tags=["models"], dependencies=[Depends(require_token)])
 
@@ -310,6 +311,31 @@ async def set_model_account(
     account = await _connected_account(session, body.account_id, model.provider)
     model.account_id = account.id
     _apply_verification(model, await _verify_with_account(account, model.model_id, model.base_url))
+    await session.commit()
+    await session.refresh(model)
+    return _to_out(model)
+
+
+@router.put("/{model_id}/key", response_model=ModelOut)
+async def set_model_key(
+    model_id: str, body: ModelKeyUpdate, session: AsyncSession = Depends(get_session)
+) -> ModelOut:
+    """Puts a new key in place of an expired one. Like a new agent's, it's saved only if it
+    works; until then the old one stays."""
+    model = await session.get(LlmModel, model_id)
+    if not model:
+        raise HTTPException(status_code=404, detail="model not found")
+    if model.auth_method == "oauth":
+        raise HTTPException(status_code=400, detail=tr("هالنموذج بيشتغل بحساب، مش بمفتاح."))
+    key = body.api_key.strip()
+    result = await verify_model(model.provider, model.model_id, key, model.base_url, model.options)
+    if not key or not result.ok:
+        raise GuidedError(tr("الموديل ما اشتغل: {0}", result.error), result.kind, provider_name(model.provider))
+    if model.api_key_ref:
+        replace_api_key(model.api_key_ref, key)
+    else:
+        model.api_key_ref = store_api_key(key)
+    _apply_verification(model, result)
     await session.commit()
     await session.refresh(model)
     return _to_out(model)

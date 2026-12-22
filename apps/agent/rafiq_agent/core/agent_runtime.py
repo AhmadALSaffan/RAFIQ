@@ -29,6 +29,7 @@ from rafiq_agent.storage.db import SessionLocal
 from rafiq_agent.storage.models import LlmModel, SettingsRow, Task, TaskEvent
 from rafiq_agent.tools.base import ToolRegistry
 from rafiq_agent.tools.filesystem import (
+    FileMakeTool,
     FilesystemDeleteTool,
     FilesystemEditTool,
     FilesystemListTool,
@@ -74,6 +75,11 @@ PERMISSION_KEY_BY_TOOL = {
     "motion_stock": "media",
     "motion_image": "media",
     "motion_fetch_image": "media",
+    "motion_fetch_model": "media",
+    "motion_fetch_nasa": "media",
+    "motion_shot": "motion",
+    "motion_film": "media",
+    "motion_library": "media",
 }
 PERMISSION_KEY_BY_PREFIX = {"issue_": "issue_write", "browser_": "browser_navigate", "desktop_": "desktop_control", "mcp__": "mcp", "motion_": "motion"}
 
@@ -167,6 +173,8 @@ async def build_registry(
 
         office_dir = working_dir if working_dir is not None else workspace_root() / "documents"
         office_dir.mkdir(parents=True, exist_ok=True)
+        if working_dir is None:
+            tools.append(FileMakeTool(office_dir))
         tools += [
             WordWriteTool(office_dir),
             SlidesWriteTool(office_dir),

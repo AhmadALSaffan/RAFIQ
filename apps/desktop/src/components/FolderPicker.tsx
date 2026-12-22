@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { MenuPanel } from "./MenuPanel";
 import { canPickNatively, folderName, pickFolder, recentFolders, rememberFolder } from "../lib/folders";
 import { easeOutExpo, listContainer, listItem } from "../lib/motion";
 import { FolderIcon, XIcon } from "./Icons";
@@ -40,7 +41,7 @@ export function FolderPicker({ value, onChange }: { value: string; onChange: (v:
           initial={{ scale: 0.7, rotate: -8, opacity: 0 }}
           animate={{ scale: 1, rotate: 0, opacity: 1 }}
           transition={{ duration: 0.3, ease: easeOutExpo }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]"
           style={{
             background: value ? "var(--color-inverse)" : "var(--color-surface)",
             color: value ? "var(--color-on-inverse)" : "var(--color-ink-muted)",
@@ -99,7 +100,7 @@ export function FolderPicker({ value, onChange }: { value: string; onChange: (v:
               variants={listItem}
               whileTap={{ scale: 0.95 }}
               onClick={() => onChange(p)}
-              className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+              className="flex items-center gap-1 rounded-[8px] border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
               style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
               title={p}
             >
@@ -162,7 +163,7 @@ export function FolderChip({
       <motion.button
         whileTap={{ scale: 0.96 }}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+        className="flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
         style={{
           borderColor: value ? "var(--color-ink-muted)" : "var(--color-border)",
           background: value ? "var(--color-surface)" : "transparent",
@@ -179,7 +180,7 @@ export function FolderChip({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="max-w-44 truncate"
+            className={`max-w-44 truncate ${value ? "@max-md:max-w-20" : "@max-lg:hidden"}`}
           >
             {value ? folderName(value) : t("بدون مجلد")}
           </motion.span>
@@ -188,14 +189,7 @@ export function FolderChip({
 
       <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
-            transition={{ duration: 0.2, ease: easeOutExpo }}
-            className="absolute end-0 top-full mt-2 w-80 origin-top rounded-2xl border p-3 shadow-lg"
-            style={{ zIndex: "var(--z-index-dropdown)" as unknown as number, borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-          >
+          <MenuPanel className="end-0 top-full mt-2 w-80 p-3">
             <p className="text-xs leading-relaxed" style={{ color: "var(--color-ink-muted)" }}>
               {t("لما تحدد مجلد، رفيق بيقدر يقرأ ويعدّل ملفاته ويشغّل أوامر جوّاه من هالمحادثة — والكتابة والأوامر بتاخد إذنك.")}
             </p>
@@ -234,7 +228,7 @@ export function FolderChip({
                     <button
                       key={p}
                       onClick={() => apply(p)}
-                      className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
+                      className="flex items-center gap-1 rounded-[8px] border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface-2)]"
                       style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
                       title={p}
                     >
@@ -262,7 +256,7 @@ export function FolderChip({
                 </p>
               )}
             </div>
-          </motion.div>
+          </MenuPanel>
         )}
       </AnimatePresence>
     </div>

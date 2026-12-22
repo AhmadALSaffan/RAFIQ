@@ -82,7 +82,7 @@ export function ScreenPicker({ src, onPick, onCancel }: { src: string; onPick: (
       </svg>
       {!start && (
         <div
-          className="pointer-events-none absolute start-1/2 top-6 -translate-x-1/2 rounded-full px-4 py-2 text-sm shadow-lg rtl:translate-x-1/2"
+          className="pointer-events-none absolute start-1/2 top-6 -translate-x-1/2 rounded-[8px] px-4 py-2 text-sm shadow-lg rtl:translate-x-1/2"
           style={{ background: "rgba(20,20,22,0.85)", color: "#fff" }}
         >
           {t("اسحب لتحدد الجزء اللي بدك تسأل عنه · Enter للشاشة كلها · Esc للإلغاء")}

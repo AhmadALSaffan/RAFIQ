@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunks, languageOf, MAX_SPOKEN, speakable } from "./speech";
+import { chunks, languageOf, MAX_SPOKEN, speakable, readyUntil } from "./speech";
 import { SentenceEnd, MIN_SPEECH_MS, SILENCE_MS, SPEECH_LEVEL } from "./voiceInput";
 
 describe("reading replies out loud", () => {
@@ -58,5 +58,19 @@ describe("knowing when the user stopped talking", () => {
     const end = new SentenceEnd();
     feed(end, SPEECH_LEVEL * 3, 0, MIN_SPEECH_MS - 100);
     expect(feed(end, 0, MIN_SPEECH_MS, MIN_SPEECH_MS + SILENCE_MS * 3)).toBe("wait");
+  });
+});
+
+describe("readyUntil", () => {
+  const upTo = (text: string, from = 0, final = false) => text.slice(from, readyUntil(text, from, final));
+
+  it("stops at the last whole sentence while the reply is being written", () => {
+    expect(upTo("مرحبا. كيف الحال؟ أنا")).toBe("مرحبا. كيف الحال؟");
+    expect(upTo("لسا ما خلصت")).toBe("");
+    expect(upTo("نسخة 0.5 طلعت")).toBe("");
+  });
+  it("never stops inside code, and gives everything at the end", () => {
+    expect(upTo("شوف:\n```js\na. b\nc")).toBe("شوف:\n");
+    expect(upTo("شوف", 0, true)).toBe("شوف");
   });
 });

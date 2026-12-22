@@ -43,7 +43,7 @@ export function Dialog({ title, subtitle, onClose, children }: { title: string; 
           <button
             onClick={onClose}
             aria-label={t("إغلاق")}
-            className="rounded-full p-1 transition-colors hover:bg-[var(--color-surface-2)]"
+            className="rounded-[8px] p-1 transition-colors hover:bg-[var(--color-surface-2)]"
             style={{ color: "var(--color-ink-muted)" }}
           >
             <XIcon className="h-4 w-4" />
@@ -68,19 +68,19 @@ function Segmented<T extends string>({
   name: string;
 }) {
   return (
-    <div className="flex gap-1 rounded-full p-1" style={{ background: "var(--color-surface-2)" }}>
+    <div className="flex gap-1 rounded-[10px] p-1" style={{ background: "var(--color-surface-2)" }}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           onClick={() => onChange(option.value)}
-          className="relative flex-1 rounded-full px-3 py-1.5 text-xs transition-colors"
+          className="relative flex-1 rounded-[8px] px-3 py-1.5 text-xs transition-colors"
           style={{ color: option.value === value ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
         >
           {option.value === value && (
             <motion.span
               layoutId={`seg-${name}`}
-              className="absolute inset-0 rounded-full"
+              className="absolute inset-0 rounded-[8px]"
               style={{ background: "var(--color-inverse)" }}
               transition={{ type: "spring", stiffness: 520, damping: 40 }}
             />
@@ -94,24 +94,14 @@ function Segmented<T extends string>({
 
 function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
   return (
-    <button type="button" onClick={() => onChange(!checked)} className="flex w-full items-start justify-between gap-3 text-start">
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex w-full items-start justify-between gap-3 text-start">
       <span>
         <span className="block text-sm">{label}</span>
         <span className="block text-xs" style={{ color: "var(--color-ink-muted)" }}>
           {hint}
         </span>
       </span>
-      <span
-        className="mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors"
-        style={{ background: checked ? "var(--color-inverse)" : "var(--color-border)" }}
-      >
-        <motion.span
-          layout
-          transition={{ type: "spring", stiffness: 600, damping: 38 }}
-          className="h-4 w-4 rounded-full"
-          style={{ background: checked ? "var(--color-on-inverse)" : "var(--color-surface)", marginInlineStart: checked ? "1rem" : 0 }}
-        />
-      </span>
+      <span className="sw mt-0.5" aria-hidden />
     </button>
   );
 }

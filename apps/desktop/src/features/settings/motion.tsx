@@ -9,16 +9,15 @@
 
 import { Progress as ArcProgress } from "../../components/arc/progress/progress";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { motion } from "motion/react";
-import { snappy } from "../../lib/motion";
 import { ffmpegStatus, getMotionKit, installFfmpeg, installLocalModel, listModels, localModels, listWorkspaces, motionKitTemplates, motionMediaKeys, removeFfmpeg, removeLocalModel, saveMotionKit, saveMotionMediaKey, type FfmpegStatus, type LocalPack, type LocalPackName, quietly } from "../../lib/api";
 import type { AppSettings, LlmModel, Workspace } from "../../lib/types";
 import type { BrandKit, Scene } from "../motion/engine/types";
 import { contrastRatio, hexToRgb, relLuminance } from "../motion/engine/brand";
 import { Button } from "../../components/ui";
-import { Card, Hint, Section, SelectRow } from "./controls";
+import { PickMenu } from "../../components/PickMenu";
+import { SureButton } from "../../components/SureButton";
+import { Card, Row, Section, SelectRow } from "./controls";
 import { t } from "../../i18n";
-import { roving } from "../../lib/keyboard";
 import { EngineLoading } from "../motion/EngineLoading";
 import { PlayIcon } from "../../components/Icons";
 
@@ -167,29 +166,19 @@ function BrandKitEditor() {
 
   return (
     <Section title={t("هوية الفيديوهات")}>
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{t("لمين الهوية")}</p>
-            <Hint>{t("الألوان والخطوط الوحيدة اللي بيستعملها رفيق بالفيديوهات. كل مساحة عمل بتقدر يكون إلها هوية خاصة، وإلا بتاخد هوية التطبيق.")}</Hint>
-          </div>
-          <select value={scope} onChange={(e) => setScope(e.currentTarget.value)} className="input max-w-52 shrink-0 py-1.5 text-sm" aria-label={t("لمين الهوية")}>
-            <option value="">{t("التطبيق كله")}</option>
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        {scope && kit && !own && (
-          <p className="mt-2 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-            {t("هالمساحة عم تاخد هوية التطبيق. أي تعديل هون بيعطيها هوية خاصة فيها.")}
-          </p>
-        )}
-      </Card>
+      <SelectRow
+        label={t("لمين الهوية")}
+        hint={
+          scope && kit && !own
+            ? t("هالمساحة عم تاخد هوية التطبيق. أي تعديل هون بيعطيها هوية خاصة فيها.")
+            : t("الألوان والخطوط الوحيدة اللي بيستعملها رفيق بالفيديوهات. كل مساحة عمل بتقدر يكون إلها هوية خاصة، وإلا بتاخد هوية التطبيق.")
+        }
+        value={scope}
+        options={[{ value: "", label: t("التطبيق كله") }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]}
+        onChange={setScope}
+      />
 
-      {!kit && !error && <div className="shimmer h-64 rounded-2xl" />}
+      {!kit && !error && <div className="shimmer h-64 rounded-[12px]" />}
 
       {kit && (
         <Card>
@@ -218,18 +207,18 @@ function BrandKitEditor() {
             </p>
           )}
 
-          <p className="mb-1.5 mt-4 text-sm font-medium">{t("ابدأ من قالب")}</p>
+          <p className="set-name mb-1.5 mt-4">{t("ابدأ من قالب")}</p>
           <div className="flex flex-wrap gap-1.5">
             {Object.entries(templates).map(([name, tpl]) => (
               <button
                 key={name}
                 onClick={() => setKit({ ...tpl, name: kit.name && kit.name !== tpl.name ? kit.name : tpl.name })}
-                className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs"
-                style={{ borderColor: "var(--color-border)" }}
+                type="button"
+                className="answer flex items-center gap-2"
               >
                 <span className="flex">
                   {["surface", "primary", "accent"].map((role) => (
-                    <span key={role} className="-ms-1 h-3.5 w-3.5 rounded-full border first:ms-0" style={{ background: tpl.colors[role], borderColor: "var(--color-border)" }} />
+                    <span key={role} className="-ms-1 h-3.5 w-3.5 rounded-[4px] border first:ms-0" style={{ background: tpl.colors[role], borderColor: "var(--color-border)" }} />
                   ))}
                 </span>
                 {TEMPLATE_LABELS[name] ?? name}
@@ -237,12 +226,12 @@ function BrandKitEditor() {
             ))}
           </div>
 
-          <p className="mb-1.5 mt-4 text-sm font-medium">{t("الألوان")}</p>
+          <p className="set-name mb-1.5 mt-4">{t("الألوان")}</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {COLOR_ROLES.map(({ role, label }) => {
               const value = kit.colors[role] ?? "";
               return (
-                <label key={role} className="flex items-center gap-2 rounded-xl px-2 py-1.5" style={{ background: "var(--color-surface-2)" }}>
+                <label key={role} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5" style={{ background: "var(--color-surface-2)" }}>
                   <input
                     type="color"
                     value={HEX.test(value) ? value : "#000000"}
@@ -265,7 +254,7 @@ function BrandKitEditor() {
             })}
           </div>
 
-          <p className="mb-1.5 mt-4 text-sm font-medium">{t("الخطوط")}</p>
+          <p className="set-name mb-1.5 mt-4">{t("الخطوط")}</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {(
               [
@@ -274,42 +263,20 @@ function BrandKitEditor() {
                 ["latin", t("الإنجليزي")],
               ] as const
             ).map(([role, label]) => (
-              <label key={role} className="flex flex-col gap-1 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-                {label}
-                <select
-                  value={kit.fonts[role]}
-                  onChange={(e) => setKit({ ...kit, fonts: { ...kit.fonts, [role]: e.currentTarget.value } })}
-                  className="input py-1.5 text-sm"
-                  style={{ fontFamily: `"${kit.fonts[role]}"` }}
-                >
-                  {fonts.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div key={role} className="flex items-center justify-between gap-2 rounded-[10px] ps-3" style={{ background: "var(--color-surface-2)" }}>
+                <span className="text-xs">{label}</span>
+                <PickMenu label={label} value={kit.fonts[role]} options={fonts.map((f) => ({ value: f, label: f }))} onChange={(f) => setKit({ ...kit, fonts: { ...kit.fonts, [role]: f } })} />
+              </div>
             ))}
           </div>
 
-          <p className="mb-1.5 mt-4 text-sm font-medium">{t("طبع الحركة")}</p>
-          <div className="flex gap-1 rounded-full p-1" style={{ background: "var(--color-surface-2)" }} role="radiogroup" aria-label={t("طبع الحركة")} ref={roving}>
-            {PERSONALITIES.map((p) => {
-              const active = kit.motion.personality === p.id;
-              return (
-                <button
-                  key={p.id}
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setKit({ ...kit, motion: { ...kit.motion, ...p.motion } })}
-                  className="relative flex-1 rounded-full px-3 py-1.5 text-xs"
-                  style={{ color: active ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
-                >
-                  {active && <motion.span layoutId="motion-personality" className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
-                  <span className="relative">{p.label}</span>
-                </button>
-              );
-            })}
+          <p className="set-name mb-1.5 mt-4">{t("طبع الحركة")}</p>
+          <div className="flex gap-1.5" role="radiogroup" aria-label={t("طبع الحركة")}>
+            {PERSONALITIES.map((p) => (
+              <button key={p.id} type="button" role="radio" aria-checked={kit.motion.personality === p.id} className="answer" onClick={() => setKit({ ...kit, motion: { ...kit.motion, ...p.motion } })}>
+                {p.label}
+              </button>
+            ))}
           </div>
 
           {problems.length > 0 && (
@@ -384,39 +351,37 @@ function KeyRow({ name, label, hint, secret, isSet, onSaved }: { name: string; l
   }
 
   return (
-    <Card>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium">{label}</p>
-        {isSet && (
-          <span className="text-[11px] font-medium" style={{ color: "var(--color-success)" }}>
-            {t("محفوظ")}
-          </span>
-        )}
-      </div>
-      <Hint>
-        <span dir="auto">{hint}</span>
-      </Hint>
-      <div className="mt-2 flex items-center gap-2">
-        <input
-          type={secret ? "password" : "text"}
-          value={draft}
-          onChange={(e) => setDraft(e.currentTarget.value)}
-          placeholder={isSet ? t("محفوظ — اكتب واحد جديد لتبدّله") : t("الصق هون")}
-          className="input min-w-0 flex-1"
-          dir="ltr"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <Button onClick={() => void save(draft)} disabled={busy || !draft.trim()}>
+    <Row
+      label={
+        <>
+          {label}{" "}
+          {isSet && (
+            <span className="text-xs font-normal" style={{ color: "var(--color-success)" }}>
+              {t("محفوظ")}
+            </span>
+          )}
+        </>
+      }
+      hint={<bdi>{hint}</bdi>}
+    >
+      <input
+        type={secret ? "password" : "text"}
+        value={draft}
+        onChange={(e) => setDraft(e.currentTarget.value)}
+        placeholder={isSet ? t("المفتاح محفوظ — اكتب واحد جديد لتبدّله") : t("الصق هون")}
+        aria-label={label}
+        className="input w-52"
+        dir={draft ? "ltr" : undefined}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {(draft.trim() || !isSet) && (
+        <button type="button" className="tap tap-text tap-field" onClick={() => void save(draft)} disabled={busy || !draft.trim()}>
           {t("احفظ")}
-        </Button>
-        {isSet && (
-          <Button variant="ghost" onClick={() => void save(null)} disabled={busy}>
-            {t("احذف")}
-          </Button>
-        )}
-      </div>
-    </Card>
+        </button>
+      )}
+      {isSet && !draft.trim() && <SureButton className="tap" label={t("احذف")} onSure={() => void save(null)} disabled={busy} />}
+    </Row>
   );
 }
 
@@ -435,49 +400,37 @@ function VoiceAndMedia({ settings, persist, models, localVoice }: { settings: Ap
 
   return (
     <Section title={t("الصوت والصور")}>
-      <Card>
-        <p className="text-sm font-medium">{t("مين بيقرأ التعليق الصوتي")}</p>
-        <Hint>{t("لما تطلب من رفيق تعليق صوتي لفيديو. كل طلب بيستأذنك قبل ما يروح للخدمة (صلاحية «الصوت والصور»).")}</Hint>
-        <div className="mt-3 flex flex-wrap gap-1 rounded-full p-1" style={{ background: "var(--color-surface-2)" }} role="radiogroup" aria-label={t("مين بيقرأ التعليق الصوتي")} ref={roving}>
-          {TTS.map((option) => {
-            const active = option.id === provider;
-            const unavailable = option.id === "local" && !localVoice && !active;
-            return (
-              <button
-                key={option.id}
-                role="radio"
-                aria-checked={active}
-                disabled={unavailable}
-                title={unavailable ? t("نزّل الصوت المحلي أول") : undefined}
-                onClick={() => persist({ ...settings, tts_provider: option.id })}
-                className="relative flex-1 rounded-full px-3 py-1.5 text-xs disabled:opacity-40"
-                style={{ color: active ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
-              >
-                {active && <motion.span layoutId="tts-provider" className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
-                <span className="relative">{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-          {TTS.find((x) => x.id === provider)?.hint}
-          {provider === "openai" && !hasOpenAi && <span style={{ color: "var(--color-danger)" }}> {t("ما في موديل OpenAI بمفتاح لسا.")}</span>}
-          {provider === "local" && !localVoice && <span style={{ color: "var(--color-danger)" }}> {t("الصوت المحلي مش منزّل.")}</span>}
-        </p>
-        {provider !== "none" && provider !== "local" && (
-          <label className="mt-3 flex items-center gap-2 text-xs" style={{ color: "var(--color-ink-muted)" }}>
-            <span className="shrink-0">{t("الصوت")}</span>
-            <input
-              value={voice}
-              onChange={(e) => setVoice(e.currentTarget.value)}
-              onBlur={() => voice.trim() !== (settings.tts_voice ?? "") && persist({ ...settings, tts_voice: voice.trim() || null })}
-              placeholder={provider === "openai" ? "alloy, nova, onyx…" : provider === "azure" ? "ar-SA-HamedNeural" : "Voice ID"}
-              className="input min-w-0 flex-1 py-1 text-sm"
-              dir="ltr"
-            />
-          </label>
-        )}
-      </Card>
+      <Row
+        label={t("مين بيقرأ التعليق الصوتي")}
+        hint={
+          <>
+            {TTS.find((x) => x.id === provider)?.hint}{" "}
+            {provider === "openai" && !hasOpenAi && <span style={{ color: "var(--color-danger)" }}>{t("ما في موديل OpenAI بمفتاح لسا.")} </span>}
+            {provider === "local" && !localVoice && <span style={{ color: "var(--color-danger)" }}>{t("الصوت المحلي مش منزّل.")} </span>}
+            {t("لما تطلب من رفيق تعليق صوتي لفيديو. كل طلب بيستأذنك قبل ما يروح للخدمة (صلاحية «الصوت والصور»).")}
+          </>
+        }
+      >
+        <PickMenu
+          label={t("مين بيقرأ التعليق الصوتي")}
+          value={provider}
+          options={TTS.filter((o) => o.id !== "local" || localVoice || o.id === provider).map((o) => ({ value: o.id, label: o.label, hint: o.hint }))}
+          onChange={(tts_provider) => persist({ ...settings, tts_provider })}
+        />
+      </Row>
+      {provider !== "none" && provider !== "local" && (
+        <Row label={t("الصوت")}>
+          <input
+            value={voice}
+            onChange={(e) => setVoice(e.currentTarget.value)}
+            onBlur={() => voice.trim() !== (settings.tts_voice ?? "") && persist({ ...settings, tts_voice: voice.trim() || null })}
+            placeholder={provider === "openai" ? "alloy, nova, onyx…" : provider === "azure" ? "ar-SA-HamedNeural" : "Voice ID"}
+            aria-label={t("الصوت")}
+            className="input w-52"
+            dir="ltr"
+          />
+        </Row>
+      )}
       {KEY_ROWS.filter((row) => !row.when || row.when === provider).map((row) => (
         <KeyRow key={row.name} {...row} isSet={!!keys[row.name]} onSaved={setKeys} />
       ))}
@@ -559,59 +512,49 @@ function LocalModelsSection({ onChange }: { onChange: (packs: Record<LocalPackNa
 
   return (
     <Section title={t("مودلات على جهازك")}>
-      {!packs && <div className="shimmer h-24 rounded-2xl" />}
+      {!packs && <div className="shimmer h-24 rounded-[12px]" />}
       {packs &&
         (Object.keys(PACK_TEXT) as LocalPackName[]).map((name) => {
           const pack = packs[name];
           const p = pack.progress;
           const busyHere = RUNNING.includes(p.state);
           return (
-            <Card key={name}>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-medium">{PACK_TEXT[name].title}</p>
-                {pack.installed && (
-                  <span className="text-[11px] font-medium" style={{ color: "var(--color-success)" }}>
-                    {t("منزّل")}
-                  </span>
-                )}
-              </div>
-              <Hint>{PACK_TEXT[name].hint}</Hint>
-              {/* what gets downloaded, and under which licences — shown before the button */}
-              <div className="mt-2 rounded-xl px-3 py-2 text-[11px] leading-relaxed" style={{ background: "var(--color-surface-2)", color: "var(--color-ink-muted)" }}>
-                <p dir="ltr" className="font-mono">
-                  {pack.version}
-                </p>
-                <p className="mt-1">{t("التراخيص:")}</p>
-                <ul className="list-disc ps-4" dir="ltr">
-                  {pack.licenses.map((l) => (
-                    <li key={l}>{l}</li>
-                  ))}
-                </ul>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {busyHere ? (
-                  <DownloadProgress progress={p} />
-                ) : pack.installed ? (
-                  <Button variant="ghost" onClick={() => void act(() => removeLocalModel(name))} disabled={busy}>
-                    {t("احذفه")}
-                  </Button>
-                ) : (
+            <Row
+              key={name}
+              label={PACK_TEXT[name].title}
+              hint={
+                <>
+                  {PACK_TEXT[name].hint} {t("التراخيص:")} <bdi dir="ltr">{[pack.version, ...pack.licenses].join(" · ")}</bdi>
+                </>
+              }
+              below={
+                <>
+                  {busyHere && <DownloadProgress progress={p} />}
+                  {p.state === "failed" && p.error && (
+                    <p className="set-bad" dir="auto">
+                      {p.error}
+                    </p>
+                  )}
+                </>
+              }
+            >
+              {!busyHere &&
+                (pack.installed ? (
                   <>
-                    <Button onClick={() => void act(() => installLocalModel(name))} disabled={busy}>
-                      {t("نزّله")}
-                    </Button>
-                    <span className="text-[11px]" style={{ color: "var(--color-ink-muted)" }} dir="ltr">
+                    <span className="text-xs" style={{ color: "var(--color-success)" }}>
+                      {t("منزّل")}
+                    </span>
+                    <SureButton className="tap" label={t("احذفه")} onSure={() => void act(() => removeLocalModel(name))} disabled={busy} />
+                  </>
+                ) : (
+                  <button type="button" className="tap tap-text tap-field" onClick={() => void act(() => installLocalModel(name))} disabled={busy}>
+                    {t("نزّله")}
+                    <span dir="ltr" className="num" style={{ color: "var(--color-ink-muted)" }}>
                       {sizeMb(pack.download_size)}
                     </span>
-                  </>
-                )}
-              </div>
-              {p.state === "failed" && p.error && (
-                <p className="mt-2 text-xs" style={{ color: "var(--color-danger)" }} dir="auto">
-                  {p.error}
-                </p>
-              )}
-            </Card>
+                  </button>
+                ))}
+            </Row>
           );
         })}
     </Section>
@@ -654,53 +597,48 @@ function FfmpegCard() {
 
   return (
     <Section title="FFmpeg">
-      <Card>
-        <p className="text-sm font-medium">{t("صيغ فيديو إضافية")}</p>
-        <Hint>{t("التصدير العادي (MP4) ما بده شي. FFmpeg بيضيف H.265 لما الجهاز ما بيدعمه لحاله، وبيفتح فيديوهات بصيغ صعبة (ProRes وMKV و10-bit) بنسخة عمل — نسخة LGPL رسمية، بتنحمّل لما تطلبها ومنتأكد من بصمتها قبل ما تنستعمل.")}</Hint>
-        {!status && <div className="shimmer mt-3 h-8 rounded-lg" />}
-        {status && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {status.installed ? (
+      <Row
+        label={t("صيغ فيديو إضافية")}
+        hint={
+          <>
+            {t("التصدير العادي (MP4) ما بده شي. FFmpeg بيضيف H.265 لما الجهاز ما بيدعمه لحاله، وبيفتح فيديوهات بصيغ صعبة (ProRes وMKV و10-bit) بنسخة عمل — نسخة LGPL رسمية، بتنحمّل لما تطلبها ومنتأكد من بصمتها قبل ما تنستعمل.")}
+            {status?.installed && encoders.length > 0 && (
               <>
-                <span className="text-xs font-medium" style={{ color: "var(--color-success)" }}>
-                  {t("مثبّت")}
-                </span>
-                <code className="md-inline text-[11px]" dir="ltr">
-                  {status.version}
-                </code>
-                <span className="flex-1" />
-                <Button variant="ghost" onClick={() => void act(removeFfmpeg)} disabled={busy}>
-                  {t("احذفه")}
-                </Button>
-              </>
-            ) : running ? (
-              <DownloadProgress progress={status.progress} />
-            ) : (
-              <>
-                <Button onClick={() => void act(installFfmpeg)} disabled={busy}>
-                  {t("نزّل FFmpeg")}
-                </Button>
-                <span className="text-[11px]" style={{ color: "var(--color-ink-muted)" }} dir="ltr">
-                  {sizeMb(status.download_size)}
-                </span>
+                {" "}
+                {t("المشفّرات اللي اشتغلت على جهازك:")} <bdi dir="ltr">{encoders.join(", ")}</bdi>
               </>
             )}
-          </div>
-        )}
-        {p?.state === "failed" && p.error && (
-          <p className="mt-2 text-xs" style={{ color: "var(--color-danger)" }} dir="auto">
-            {p.error}
-          </p>
-        )}
-        {status?.installed && encoders.length > 0 && (
-          <p className="mt-2 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-            {t("المشفّرات اللي اشتغلت على جهازك:")}{" "}
-            <span className="font-mono" dir="ltr">
-              {encoders.join(", ")}
+          </>
+        }
+        below={
+          <>
+            {status && running && <DownloadProgress progress={status.progress} />}
+            {p?.state === "failed" && p.error && (
+              <p className="set-bad" dir="auto">
+                {p.error}
+              </p>
+            )}
+          </>
+        }
+      >
+        {!status ? (
+          <span className="shimmer h-8 w-24 rounded-[10px]" />
+        ) : running ? null : status.installed ? (
+          <>
+            <span className="text-xs" style={{ color: "var(--color-success)" }} title={status.version ?? undefined}>
+              {t("مثبّت")}
             </span>
-          </p>
+            <SureButton className="tap" label={t("احذفه")} onSure={() => void act(removeFfmpeg)} disabled={busy} />
+          </>
+        ) : (
+          <button type="button" className="tap tap-text tap-field" onClick={() => void act(installFfmpeg)} disabled={busy}>
+            {t("نزّل FFmpeg")}
+            <span dir="ltr" className="num" style={{ color: "var(--color-ink-muted)" }}>
+              {sizeMb(status.download_size)}
+            </span>
+          </button>
         )}
-      </Card>
+      </Row>
     </Section>
   );
 }

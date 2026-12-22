@@ -46,9 +46,7 @@ export function BracketLabel({ children, className = "", tone = "muted" }: { chi
       className={`text-[11px] leading-none ${className}`}
       style={{ color: tone === "inverse" ? "color-mix(in oklch, var(--color-on-inverse) 60%, transparent)" : "var(--color-ink-muted)" }}
     >
-      <span aria-hidden>( </span>
       {children}
-      <span aria-hidden> )</span>
     </p>
   );
 }
@@ -142,7 +140,7 @@ export function Chip({
       onClick={onClick}
       title={title}
       aria-pressed={onClick ? active : undefined}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] transition-colors ${onClick ? "hover:bg-[var(--color-surface-2)]" : ""} ${className}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-2.5 py-1 text-[11.5px] transition-colors ${onClick ? "hover:bg-[var(--color-surface-2)]" : ""} ${className}`}
       style={{
         borderColor: active ? "var(--color-ink)" : "var(--color-border)",
         color: active ? "var(--color-ink)" : "var(--color-ink-muted)",

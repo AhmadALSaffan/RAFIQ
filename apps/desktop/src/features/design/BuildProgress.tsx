@@ -8,7 +8,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { t } from "../../i18n";
 import { DrawnCheck } from "../../components/ui";
-import { WorkOrb } from "../../components/Orb";
+import { Orb } from "../../components/Orb";
 import type { BuildOutline } from "./buildOutline";
 
 const TAGS: Record<string, string> = {
@@ -41,7 +41,7 @@ export function BuildProgress({ outline, floating }: { outline: BuildOutline; fl
       aria-live="polite"
     >
       <div className={`flex items-center gap-2 text-xs font-semibold ${floating ? "" : "text-sm"}`} style={{ color: "var(--color-ink)" }}>
-        <WorkOrb size={16} />
+        <Orb size={16} />
         {name ? t("عم يبني «{0}»", { 0: name }) : outline.current ? t("عم يبني الصفحة") : t("عم يجهّز الشاشة الجاية")}
       </div>
 
@@ -55,7 +55,7 @@ export function BuildProgress({ outline, floating }: { outline: BuildOutline; fl
                 initial={{ opacity: 0, scale: 0.6 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={rise}
-                className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+                className="flex items-center gap-1 rounded-[8px] px-2 py-0.5 text-[11px]"
                 style={{ background: "color-mix(in oklch, var(--color-success) 14%, transparent)", color: "var(--color-success)" }}
               >
                 <DrawnCheck className="h-3 w-3" />

@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { MenuPanel, useGlide } from "../../components/MenuPanel";
 import type { ChatMessage } from "../../lib/types";
 import { StarIcon, XIcon } from "../../components/Icons";
 import { easeOutExpo } from "../../lib/motion";
@@ -39,7 +40,7 @@ export function StarButton({ on, onToggle, className = "" }: { on: boolean; onTo
       aria-label={label}
       aria-pressed={on}
       title={label}
-      className={`rounded-full p-1 transition-colors hover:bg-[var(--color-surface-2)] ${className}`}
+      className={`rounded-[8px] p-1 transition-colors hover:bg-[var(--color-surface-2)] ${className}`}
       style={{ color: on ? "var(--color-accent)" : "var(--color-ink-muted)" }}
     >
       <motion.span key={on ? "on" : "off"} initial={{ scale: on ? 0.4 : 1 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 520, damping: 18 }} className="block">
@@ -61,6 +62,7 @@ export function BookmarksMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const { list, props: glide } = useGlide<HTMLDivElement>();
   const marks = bookmarkedOf(messages);
 
   useEffect(() => {
@@ -93,7 +95,7 @@ export function BookmarksMenu({
           <motion.button
             whileTap={{ scale: 0.96 }}
             onClick={() => setOpen((v) => !v)}
-            className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs tabular-nums transition-colors hover:bg-[var(--color-surface-2)]"
+            className="flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-xs tabular-nums transition-colors hover:bg-[var(--color-surface-2)]"
             style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
             title={t("الرسائل المعلّمة")}
             aria-label={t("الرسائل المعلّمة")}
@@ -105,15 +107,7 @@ export function BookmarksMenu({
 
           <AnimatePresence>
             {open && (
-              <motion.div
-                initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
-                transition={{ duration: 0.2, ease: easeOutExpo }}
-                className="absolute end-0 top-full mt-2 flex max-h-96 w-80 origin-top flex-col overflow-y-auto rounded-2xl border p-1.5 shadow-lg"
-                style={{ zIndex: "var(--z-index-dropdown)" as unknown as number, borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-                role="menu"
-              >
+              <MenuPanel ref={list} {...glide} className="glide end-0 top-full mt-2 max-h-96 w-80 overflow-y-auto" role="menu">
                 <p className="px-2 pb-1 pt-1 text-[11px] font-medium" style={{ color: "var(--color-ink-muted)" }}>
                   {t("الرسائل المعلّمة")}
                 </p>
@@ -132,7 +126,7 @@ export function BookmarksMenu({
                           setOpen(false);
                           onJump(m.id);
                         }}
-                        className="flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 pe-8 text-start transition-colors hover:bg-[var(--color-surface-2)]"
+                        className="menu-row menu-row-2 pe-8"
                       >
                         <span className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
                           {m.role === "user" ? t("إنت") : t("رفيق")} · {timeAgo(m.created_at)}
@@ -153,7 +147,7 @@ export function BookmarksMenu({
                     </motion.div>
                   ))}
                 </AnimatePresence>
-              </motion.div>
+              </MenuPanel>
             )}
           </AnimatePresence>
         </motion.div>

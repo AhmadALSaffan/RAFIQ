@@ -21,26 +21,28 @@ import { useElementMenu } from "../../components/ContextMenu";
 import { Markdown } from "../../components/Markdown";
 import { TokenText } from "../../components/TokenText";
 import { AttachmentGallery } from "../../components/Attachments";
-import { PermissionCard, ToolCard } from "../../components/steps";
-import { WorkStatus } from "./WorkStatus";
+import { FileCard } from "./FileCard";
+import { statusOf } from "./WorkStatus";
+import { WorkGroup, type LiveWork } from "./WorkGroup";
+import { blocksOf, type TaskRef } from "./work";
 import { CopyButton } from "../../components/MotionKit";
-import { CompressIcon, ForkIcon, ModelsIcon, TasksIcon } from "../../components/Icons";
+import { CompressIcon, ForkIcon, ModelsIcon, RefreshIcon, TasksIcon } from "../../components/Icons";
 import { saveAsNote } from "../notes/saveAsNote";
 import { Button } from "../../components/ui";
 import { Logo } from "../../components/Logo";
 import { Illustration } from "../../components/Illustration";
 import { LedBar } from "../../components/brand";
 import { StatusPill } from "../../components/StatusPill";
-import { CARD_TOOLS, SILENT_TOOLS, textOf } from "./draft";
+import { CARD_TOOLS, SILENT_TOOLS, textOf, type Making } from "./draft";
 import { isGone, useTaskSummaries } from "./taskStatus";
 import { SUGGESTIONS } from "./constants";
 import { StarButton } from "./bookmarks";
+import { useLiveDraft } from "./liveDraft";
+import type { ChatSession } from "./session";
 
 import { Link } from "react-router-dom";
 import { t } from "../../i18n";
-import { ThoughtChain } from "../../components/agent/ThoughtChain";
 import { useSmoothText } from "../../lib/smoothText";
-import type { PermissionAnswer } from "../../lib/permissions";
 /** First screen of an empty chat: what رفيق can do, in one glance. */
 export function Welcome({ hasModels, onPick, onModels }: { hasModels: boolean; onPick: (text: string) => void; onModels: () => void }) {
   return (
@@ -109,6 +111,10 @@ export interface RowActions {
   fork: (message: ChatMessage) => void;
   savePrompt: (message: ChatMessage) => void;
   bookmark: (message: ChatMessage, bookmarked: boolean) => void;
+  /** Ask the last question again. */
+  retry: () => void;
+  /** Go on from where the reply stopped short. */
+  proceed: () => void;
   /** What the host page puts under a reply (the design page: take it back, compare it). */
   replyFooter: (message: ChatMessage) => React.ReactNode;
 }
@@ -123,6 +129,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   summary,
   editable,
   bookmarkable,
+  last,
   actions,
 }: {
   message: ChatMessage;
@@ -134,6 +141,8 @@ export const TranscriptRow = memo(function TranscriptRow({
   /** Off while a reply streams: editing or forking mid-reply would race it. */
   editable: boolean;
   bookmarkable: boolean;
+  /** The chat's last message: the one that can be asked again, or gone on from. */
+  last: boolean;
   actions: RowActions;
 }) {
   return (
@@ -157,6 +166,8 @@ export const TranscriptRow = memo(function TranscriptRow({
           onFork={editable ? actions.fork : undefined}
           onSavePrompt={actions.savePrompt}
           onBookmark={bookmarkable ? actions.bookmark : undefined}
+          onRetry={editable && last ? actions.retry : undefined}
+          onProceed={editable && last ? actions.proceed : undefined}
         />
       </div>
       {message.role === "assistant" && actions.replyFooter(message)}
@@ -190,6 +201,8 @@ export function MessageView({
   onFork,
   onSavePrompt,
   onBookmark,
+  onRetry,
+  onProceed,
 }: {
   message: ChatMessage;
   model?: LlmModel;
@@ -202,6 +215,8 @@ export function MessageView({
   onSavePrompt?: (message: ChatMessage) => void;
   /** Star this message (or take the star off). */
   onBookmark?: (message: ChatMessage, bookmarked: boolean) => void;
+  onRetry?: () => void;
+  onProceed?: () => void;
 }) {
   const starred = Boolean(message.bookmarked_at);
   const menu = useElementMenu();
@@ -249,8 +264,8 @@ export function MessageView({
       >
         {message.attachments && message.attachments.length > 0 && <AttachmentGallery attachments={message.attachments} align="end" />}
         {message.content && (
-          <div ref={bubble} className="whitespace-pre-wrap rounded-2xl px-4 py-3 text-[0.9375rem] leading-relaxed" style={{ background: "var(--color-surface)" }} dir="auto">
-            <TokenText text={message.content} />
+          <div ref={bubble} className="max-w-full rounded-2xl px-4 py-3 text-[0.9375rem] leading-relaxed" style={{ background: "var(--color-surface)" }}>
+            <LongText text={message.content} />
           </div>
         )}
         <div className="flex items-center gap-1">
@@ -261,11 +276,20 @@ export function MessageView({
               className={starred ? "" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100"}
             />
           )}
-          <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[role=status]]:opacity-100">
+          {message.content && (
+            <CopyButton
+              value={message.content}
+              label={t("نسخ")}
+              copiedLabel={t("انتسخ")}
+              className="rounded-md px-1.5 py-0.5 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
+              style={{ color: "var(--color-ink-muted)" }}
+            />
+          )}
           {onEdit && message.content && (
             <button
               onClick={() => onEdit(message)}
-              title={t("عدّل السؤال وابعته من جديد — اللي بعده بينمسح")}
+              title={t("عدّل السؤال وابعته من جديد. اللي بعده بينمسح لما تبعت.")}
               className="rounded-md px-1.5 py-0.5 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
               style={{ color: "var(--color-ink-muted)" }}
             >
@@ -303,17 +327,60 @@ export function MessageView({
       bookmarked={starred}
       onBookmark={onBookmark ? () => onBookmark(message, !starred) : undefined}
       messageId={message.id}
+      usage={message.usage}
+      onRetry={onRetry}
+      onProceed={onProceed}
     />
+  );
+}
+
+/** Past this a sent message opens folded: a pasted log or file would push the whole chat away. */
+const LONG_LINES = 20;
+const LONG_CHARS = 1800;
+
+/** The words of a sent message; a very long one shows its start until it's opened. */
+function LongText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  let lines = 1;
+  for (let i = text.indexOf("\n"); i !== -1 && lines <= LONG_LINES; i = text.indexOf("\n", i + 1)) lines += 1;
+  const long = lines > LONG_LINES || text.length > LONG_CHARS;
+  const folded = long && !open;
+  // Folded, only the start is drawn at all: colouring the mentions of a whole file costs.
+  const shown = folded ? text.split("\n", LONG_LINES).join("\n").slice(0, LONG_CHARS) : text;
+  return (
+    <>
+      <div
+        className="overflow-hidden whitespace-pre-wrap break-words"
+        style={folded ? { maxHeight: "17rem", maskImage: "linear-gradient(to bottom, black 70%, transparent)" } : undefined}
+        dir="auto"
+      >
+        <TokenText text={shown} />
+      </div>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="mt-1.5 rounded-md text-xs font-medium underline-offset-2 hover:underline"
+          style={{ color: "var(--color-ink-muted)" }}
+        >
+          {open ? t("اعرض أقل") : t("اعرض الرسالة كلها")}
+        </button>
+      )}
+    </>
   );
 }
 
 /** What the reply cost, in the quietest form that is still readable. Cached input is
  *  called out because it's the cheap part — it's how you tell the saving is working. */
 function UsageLine({ usage }: { usage: TurnUsage }) {
+  // A provider that counted nothing: only the time was kept, and it's said above the reply.
+  if (usage.prompt_tokens === undefined) return null;
   const input = usage.prompt_tokens.toLocaleString("en");
-  const output = usage.completion_tokens.toLocaleString("en");
+  const output = (usage.completion_tokens ?? 0).toLocaleString("en");
   const cached = usage.cached_tokens ? t(" · {0} منها مخزّنة", { 0: usage.cached_tokens.toLocaleString("en") }) : "";
-  const cost = usage.cost_usd >= 0.000001 ? ` · $${usage.cost_usd < 0.01 ? usage.cost_usd.toFixed(4) : usage.cost_usd.toFixed(2)}` : "";
+  const spent = usage.cost_usd ?? 0;
+  const cost = spent >= 0.000001 ? ` · $${spent < 0.01 ? spent.toFixed(4) : spent.toFixed(2)}` : "";
   // How fast it wrote, and how long it took to start — the numbers that tell a slow local
   // model apart from a long prompt.
   const speed = usage.tokens_per_second ? ` · ${t("{0} توكن/ث", { 0: usage.tokens_per_second.toLocaleString("en", { maximumFractionDigits: 1 }) })}` : "";
@@ -321,13 +388,38 @@ function UsageLine({ usage }: { usage: TurnUsage }) {
     ? ` · ${t("أول كلمة بعد {0} ث", { 0: usage.first_token_seconds.toLocaleString("en", { maximumFractionDigits: 1 }) })}`
     : "";
   return (
-    <p className="-mt-1 text-[11px] tabular-nums opacity-0 transition-opacity group-hover:opacity-100" style={{ color: "var(--color-ink-muted)" }}>
+    <span className="px-2 text-[11px] tabular-nums opacity-0 transition-opacity group-hover:opacity-100" style={{ color: "var(--color-ink-muted)" }}>
       {t("{0} توكن دخل · {1} خرج", { 0: input, 1: output })}
       {cached}
       {cost}
       {speed}
       {start}
-    </p>
+    </span>
+  );
+}
+
+/** The reply being written. It alone hears every word, so nothing around it is drawn again. */
+export function LiveReply({
+  session,
+  model,
+  onOpenTask,
+}: {
+  session: ChatSession;
+  model?: LlmModel;
+  onOpenTask: (id: string) => void;
+}) {
+  const draft = useLiveDraft(session.live);
+  if (!draft) return null;
+  return (
+    <AssistantBlock
+      parts={draft.parts}
+      reasoning={draft.reasoning}
+      live
+      model={model}
+      onOpenTask={onOpenTask}
+      making={draft.making}
+      status={{ since: session.live.startedAt, retrying: draft.retrying, offline: draft.offline, thinking: draft.reasoning.slice(draft.thoughtFrom ?? 0) }}
+    />
   );
 }
 
@@ -337,24 +429,32 @@ export function AssistantBlock({
   live = false,
   model,
   usage,
-  onResolve,
+  making,
   onOpenTask,
   bookmarked = false,
   onBookmark,
   messageId,
+  onRetry,
+  onProceed,
+  status,
 }: {
   parts: ChatPart[];
   reasoning: string;
   live?: boolean;
   model?: LlmModel;
-  /** What this reply cost — only known for the reply that just streamed. */
-  usage?: TurnUsage;
-  onResolve?: (id: string, resolution: PermissionAnswer, tool?: string) => void;
+  /** What this reply cost, saved with it. */
+  usage?: TurnUsage | null;
+  /** What a live reply is still writing out. */
+  making?: Making[];
   onOpenTask: (id: string) => void;
   /** A saved reply can be starred; the one still streaming can't. */
   bookmarked?: boolean;
   onBookmark?: () => void;
   messageId?: string;
+  onRetry?: () => void;
+  onProceed?: () => void;
+  /** The state of a live reply, for the line over it. */
+  status?: Omit<LiveWork, "status">;
 }) {
   const menu = useElementMenu();
   // Reading a skill is housekeeping, not something the user asked for — keep it off screen,
@@ -363,9 +463,14 @@ export function AssistantBlock({
   const text = textOf(visible);
   // The knowledge-base passages this reply may cite; drawn under it, not in the flow.
   const citations = visible.find((p): p is CitationsPart => p.kind === "citations");
-  const items = groupTasks(visible.filter((p) => p.kind !== "citations"));
-  // The newest step keeps its output open while the reply is live; the ones before it fold.
-  const lastTool = items.reduce((at, item, i) => (item.kind === "part" && item.part.kind === "tool" ? i : at), -1);
+  const blocks = blocksOf(
+    visible.filter((p) => p.kind !== "citations"),
+    making,
+  );
+  const now = live ? statusOf(visible, making) : null;
+  // Only what the line shows goes to it, so it isn't drawn again with every word of the answer.
+  const work: LiveWork | undefined = now && status ? { ...status, status: now, thinking: now.kind === "thinking" ? status.thinking : "" } : undefined;
+  const lastFile = blocks.findLast((b) => b.kind === "file")?.key;
   const navigate = useNavigate();
   const openNote = (path: string) => navigate(`/notes?${new URLSearchParams({ path })}`);
 
@@ -379,78 +484,71 @@ export function AssistantBlock({
       className="group flex gap-3"
       onContextMenu={menu(() => [
         { id: "copy-reply", label: t("انسخ الرد"), disabled: !text, onSelect: () => void navigator.clipboard.writeText(text) },
+        ...(onRetry ? [{ id: "retry", label: t("اسأل من جديد"), onSelect: onRetry }] : []),
         { id: "save-note", label: t("احفظ كملاحظة"), disabled: !text, onSelect: () => void saveAsNote(text, openNote) },
         ...(onBookmark ? [{ id: "bookmark", label: bookmarked ? t("شيل العلامة") : t("علّم الرسالة"), onSelect: onBookmark }] : []),
       ])}
     >
-      <motion.div
-        className="mt-1 shrink-0"
-        // breathes with opacity, not scale: a scaled box counts toward the chat's scroll height
-        animate={live ? { opacity: [1, 0.55, 1] } : { opacity: 1 }}
-        transition={live ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}
-      >
-        {/* The model that wrote the reply gets the byline, not the app. */}
-        {model ? (
-          <span
-            className="flex h-7 w-7 items-center justify-center rounded-full"
-            style={{ background: "var(--color-surface)" }}
-            title={model.name}
-          >
-            <BrandMark provider={model.provider} className="h-4 w-4" />
-          </span>
-        ) : (
-          <Logo className="h-7 w-7" />
-        )}
-      </motion.div>
+      {/* The model that wrote the reply gets the byline, not the app. */}
+      {model ? (
+        <span className="reply-mark" title={model.name}>
+          <BrandMark provider={model.provider} className="h-4 w-4" />
+        </span>
+      ) : (
+        <Logo className="h-[30px] w-[30px] shrink-0" />
+      )}
       <CitationScope part={citations} text={text}>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        {reasoning && <ThoughtChain text={reasoning} live={live && !text} />}
-        {items.map((item, index) => (
-          <motion.div
-            key={item.key}
-            initial={live ? { opacity: 0, y: 3 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2, ease: easeOutExpo }}
-          >
-            {item.kind === "tasks" ? (
-              item.tasks.length === 1 ? (
-                <TaskCard taskId={item.tasks[0].task_id} title={item.tasks[0].title} onOpen={() => onOpenTask(item.tasks[0].task_id)} fresh={live} />
-              ) : (
-                <TaskGroup tasks={item.tasks} onOpen={onOpenTask} fresh={live} />
-              )
-            ) : item.part.kind === "text" ? (
-              <div>
-                <StreamedMarkdown text={item.part.text} live={live && item.last} />
-                {live && item.last && <span className="stream-caret" aria-hidden />}
-              </div>
-            ) : item.part.kind === "tool" ? (
-              <ToolCard
-                tool={item.part.tool}
-                args={item.part.args}
-                result={item.part.ok === undefined ? undefined : { ok: item.part.ok, output: item.part.output ?? "" }}
-                interrupted={!live && item.part.ok === undefined}
-                settled={!live || index < lastTool}
+        {blocks.map((block) => {
+          if (block.kind === "work")
+            return (
+              <WorkGroup
+                key={block.key}
+                steps={block.steps}
+                thought={block.first ? reasoning : ""}
+                last={block.last}
+                live={block.last ? work : undefined}
+                seconds={usage?.seconds}
+                stopped={usage?.stopped}
               />
-            ) : item.part.kind === "permission" ? (
-              <PermissionPart part={item.part} onResolve={onResolve} />
-            ) : item.part.kind === "studio" ? (
-              <StudioCard item={item.part} fresh={live} />
-            ) : item.part.kind === "council" ? (
-              <CouncilRecord seats={item.part.seats} />
-            ) : item.part.kind === "routed" ? (
-              <RoutedNote part={item.part} messageId={live ? undefined : messageId} />
-            ) : item.part.kind === "notice" ? (
-              <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>{item.part.text}</p>
-            ) : null}
-          </motion.div>
-        ))}
+            );
+          if (block.kind === "file")
+            return <FileCard key={block.key} part={block.part} making={block.making} waiting={now?.kind === "permission" && block.part === null} now={live && block.key === lastFile} />;
+          if (block.kind === "tasks")
+            return block.tasks.length === 1 ? (
+              <TaskCard key={block.key} taskId={block.tasks[0].task_id} title={block.tasks[0].title} onOpen={() => onOpenTask(block.tasks[0].task_id)} fresh={live} />
+            ) : (
+              <TaskGroup key={block.key} tasks={block.tasks} onOpen={onOpenTask} fresh={live} />
+            );
+          const part = block.part;
+          return (
+            // The orb runs along the end of the words being written.
+            <div key={block.key} className={live ? "appear" : undefined} data-orb={live && block.last && part.kind === "text" ? "words" : undefined}>
+              {part.kind === "text" ? (
+                <StreamedMarkdown text={part.text} live={live && block.last} />
+              ) : part.kind === "studio" ? (
+                <StudioCard item={part} fresh={live} />
+              ) : part.kind === "council" ? (
+                <CouncilRecord seats={part.seats} />
+              ) : part.kind === "routed" ? (
+                <RoutedNote part={part} messageId={live ? undefined : messageId} />
+              ) : part.kind === "notice" ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs" style={{ color: "var(--color-ink-muted)" }}>
+                  <span>{part.text}</span>
+                  {part.action === "continue" && onProceed && (
+                    <button type="button" onClick={onProceed} className="tap tap-text tap-go">
+                      {t("كمّل")}
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
         {!live && <SourcesList parts={visible} text={text} />}
         {citations && <KnowledgeSources part={citations} text={text} />}
-        {/* Until the reply is done: what it's doing now, and for how long. */}
-        {live && <WorkStatus parts={visible} />}
-        {usage && <UsageLine usage={usage} />}
-        {!live && (text || onBookmark) && (
-          <div className="-mt-1 flex items-center gap-0.5 self-start">
+        {!live && (text || onBookmark || onRetry) && (
+          <div className="-mt-1 flex flex-wrap items-center gap-0.5 self-start">
           {onBookmark && (
             <StarButton on={bookmarked} onToggle={onBookmark} className={bookmarked ? "" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100"} />
           )}
@@ -473,47 +571,25 @@ export function AssistantBlock({
               {t("احفظ كملاحظة")}
             </button>
           )}
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              title={t("اسأل من جديد. هالرد بينمسح وبيجي بداله واحد جديد.")}
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs opacity-0 transition-opacity hover:bg-[var(--color-surface-2)] focus-visible:opacity-100 group-hover:opacity-100"
+              style={{ color: "var(--color-ink-muted)" }}
+            >
+              <RefreshIcon className="h-3 w-3" />
+              {t("اسأل من جديد")}
+            </button>
+          )}
+          {usage && <UsageLine usage={usage} />}
           </div>
         )}
       </div>
       </CitationScope>
     </motion.div>
   );
-}
-
-type TaskRef = { task_id: string; title: string };
-type Item =
-  | { kind: "tasks"; key: string; tasks: TaskRef[] }
-  | { kind: "part"; key: string; part: Exclude<ChatPart, { kind: "task" }>; last: boolean };
-
-/** Tasks created one after another read as one batch, so they're drawn as one card. */
-function groupTasks(parts: ChatPart[]): Item[] {
-  const items: Item[] = [];
-  parts.forEach((part, i) => {
-    if (part.kind === "task") {
-      const prev = items[items.length - 1];
-      if (prev?.kind === "tasks") prev.tasks.push(part);
-      else items.push({ kind: "tasks", key: `tasks-${part.task_id}`, tasks: [part] });
-      return;
-    }
-    const key =
-      part.kind === "text" || part.kind === "council" || part.kind === "routed" || part.kind === "notice" || part.kind === "citations"
-        ? `${part.kind}-${i}`
-        : `${part.kind}-${part.id}`;
-    items.push({ kind: "part", key, part, last: i === parts.length - 1 });
-  });
-  return items;
-}
-
-/** A permission request in the transcript; "always" also names the tool, so the group can be set. */
-function PermissionPart({
-  part,
-  onResolve,
-}: {
-  part: Extract<ChatPart, { kind: "permission" }>;
-  onResolve?: (id: string, resolution: PermissionAnswer, tool?: string) => void;
-}) {
-  return <PermissionCard call={part.call} resolution={part.resolution} onResolve={(r) => onResolve?.(part.id, r, part.call.tool)} />;
 }
 
 /** A task the model created from the chat; tracks its live status until it settles. */
@@ -536,14 +612,14 @@ function TaskCard({ taskId, title, onOpen, fresh }: { taskId: string; title: str
     >
       <span className="flex min-w-0 items-center gap-3">
         <span
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]"
           style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
         >
           <TasksIcon className="h-[18px] w-[18px]" />
         </span>
         <span className="min-w-0">
           <span className="block text-[11px]" style={{ color: summary?.needs_approval ? "var(--color-accent)" : "var(--color-ink-muted)" }}>
-            ( {gone ? t("مهمة انحذفت") : summary?.needs_approval ? t("بتستنى موافقتك — افتحها") : t("مهمة من المحادثة")} )
+            {gone ? t("مهمة انحذفت") : summary?.needs_approval ? t("بتستنى موافقتك — افتحها") : t("مهمة من المحادثة")}
           </span>
           <span className="mt-0.5 block truncate text-sm font-medium">
             <TokenText text={title} />
@@ -576,7 +652,7 @@ function TaskGroup({ tasks, onOpen, fresh }: { tasks: TaskRef[]; onOpen: (id: st
     >
       <div className="flex items-center gap-3 px-4 pb-2 pt-3.5">
         <span
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]"
           style={{ background: "var(--color-inverse)", color: "var(--color-on-inverse)" }}
         >
           <TasksIcon className="h-[18px] w-[18px]" />
@@ -650,7 +726,7 @@ export function SummaryDivider({ summary }: { summary: string }) {
         <span className="h-px flex-1" style={{ background: "var(--color-border)" }} />
         <button
           onClick={() => setOpen((v) => !v)}
-          className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
+          className="flex items-center gap-1.5 rounded-[10px] border px-3 py-1 text-[11px] transition-colors hover:bg-[var(--color-surface-2)]"
           style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
         >
           <CompressIcon className="h-3.5 w-3.5" />

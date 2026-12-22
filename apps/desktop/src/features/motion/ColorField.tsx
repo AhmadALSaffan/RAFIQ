@@ -29,7 +29,7 @@ export function SolidPicker({ kit, value, onPick, allowTransparent = false }: { 
               onClick={() => onPick(token)}
               title={token}
               aria-label={token}
-              className="h-6 w-6 rounded-full border-2 transition-transform hover:scale-110"
+              className="h-6 w-6 rounded-[8px] border-2 transition-transform hover:scale-110"
               style={{ background: color, borderColor: value === token ? "var(--color-accent)" : "var(--color-border)" }}
             />
           );
@@ -40,7 +40,7 @@ export function SolidPicker({ kit, value, onPick, allowTransparent = false }: { 
             onClick={() => onPick("transparent")}
             title={t("شفاف")}
             aria-label={t("شفاف")}
-            className="h-6 w-6 rounded-full border-2"
+            className="h-6 w-6 rounded-[8px] border-2"
             style={{
               borderColor: value === "transparent" ? "var(--color-accent)" : "var(--color-border)",
               background: "repeating-conic-gradient(#999 0 25%, #eee 0 50%) 50% / 8px 8px",
@@ -88,7 +88,7 @@ export function ColorField({ kit, value, onCommit, allowTransparent = false }: {
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex gap-1 rounded-full p-0.5 text-[11px]" style={{ background: "var(--color-surface-2)" }}>
+      <div className="flex gap-1 rounded-[8px] p-0.5 text-[11px]" style={{ background: "var(--color-surface-2)" }}>
         {(["solid", "gradient"] as const).map((mode) => {
           const on = mode === (gradient ? "gradient" : "solid");
           return (
@@ -96,7 +96,7 @@ export function ColorField({ kit, value, onCommit, allowTransparent = false }: {
               key={mode}
               type="button"
               onClick={() => (mode === "gradient" ? !gradient && toGradient() : gradient && onCommit(paintColor(kit, gradient)))}
-              className="flex-1 rounded-full px-2 py-0.5"
+              className="flex-1 rounded-[8px] px-2 py-0.5"
               style={{ background: on ? "var(--color-inverse)" : undefined, color: on ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
             >
               {mode === "solid" ? t("لون") : t("تدرّج")}
@@ -115,7 +115,7 @@ export function ColorField({ kit, value, onCommit, allowTransparent = false }: {
                 type="button"
                 onClick={() => setStop(i)}
                 aria-label={t("نقطة {n}", { n: i + 1 })}
-                className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2"
+                className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-[8px] border-2"
                 style={{ left: `${s.at * 100}%`, background: resolveColor(kit, s.color), borderColor: stop === i ? "var(--color-accent)" : "#fff" }}
               />
             ))}
@@ -163,7 +163,7 @@ export function ColorField({ kit, value, onCommit, allowTransparent = false }: {
                 const stops = [...gradient.stops, { at: 0.5, color: gradient.stops[stop]?.color ?? "brand.primary" }].sort((a, b) => a.at - b.at);
                 onCommit({ ...gradient, stops });
               }}
-              className="rounded-full border px-2 py-0.5 text-[11px] disabled:opacity-40"
+              className="rounded-[8px] border px-2 py-0.5 text-[11px] disabled:opacity-40"
               style={inputStyle}
             >
               {t("+ نقطة")}
@@ -175,7 +175,7 @@ export function ColorField({ kit, value, onCommit, allowTransparent = false }: {
                 onCommit({ ...gradient, stops: gradient.stops.filter((_, i) => i !== stop) });
                 setStop(0);
               }}
-              className="rounded-full border px-2 py-0.5 text-[11px] disabled:opacity-40"
+              className="rounded-[8px] border px-2 py-0.5 text-[11px] disabled:opacity-40"
               style={inputStyle}
             >
               {t("شيل النقطة")}

@@ -155,8 +155,7 @@ export function ConnectAccount({
 
   return (
     <div
-      className="relative overflow-hidden rounded-2xl px-4 py-4"
-      style={{ background: "var(--color-surface-2)" }}
+      className="set-sheet relative overflow-hidden"
     >
       <ActionProgress active={waiting} />
       <AnimatePresence mode="wait" initial={false}>
@@ -192,7 +191,7 @@ export function ConnectAccount({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className="rounded-[10px] px-4 py-2 font-mono text-2xl font-semibold tracking-[0.25em]"
-                style={{ background: "var(--color-surface-2)" }}
+                style={{ background: "var(--color-surface)" }}
                 dir="ltr"
               >
                 {phase.flow.user_code}

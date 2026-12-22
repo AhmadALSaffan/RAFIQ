@@ -32,8 +32,9 @@ const server = http.createServer((req, res) => {
   req.on("data", (chunk) => (raw += chunk));
   req.on("end", () => {
     const body = JSON.parse(raw || "{}");
-    // The question may arrive with Rafiq's notes around it; the reply quotes its last line.
-    const asked = lastUserText(body.messages).trim().split("\n").pop() ?? "";
+    // The question may arrive with Rafiq's notes around it; the reply quotes its last line
+    // that isn't one of those notes ("[Reply in Arabic — …]").
+    const asked = lastUserText(body.messages).trim().split("\n").filter((line) => line.trim() && !line.startsWith("[")).pop() ?? "";
     const reply = `وصلتني: ${asked}`;
     const usage = { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 };
 

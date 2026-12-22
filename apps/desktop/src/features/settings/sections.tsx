@@ -5,27 +5,22 @@
 
 import { useEffect, useState } from "react";
 import { MAX_QUICK_ACTIONS, QUICK_ASK_SHORTCUTS, SCREEN_ASK_SHORTCUT, draftAction, syncQuickAsk } from "../../lib/quickAsk";
-import { motion } from "motion/react";
-import { getAcpCommand, getWebSearchKeys, listModels, saveWebSearchKey, type AcpCommand } from "../../lib/api";
+import { getAcpCommand, getWebSearchKeys, saveWebSearchKey, type AcpCommand } from "../../lib/api";
+import { useUsableModels } from "../../lib/lists";
 import { autostartEnabled, setAutostart, syncBackground } from "../../lib/background";
-import { snappy } from "../../lib/motion";
-import type { AppSettings, LlmModel, QuickAction, WebSearchKeys, WebSearchProvider } from "../../lib/types";
-import { Button } from "../../components/ui";
-import { Card, Hint, Section, SelectRow, SliderRow, ToggleRow } from "./controls";
+import type { AppSettings, QuickAction, WebSearchKeys, WebSearchProvider } from "../../lib/types";
+import { PencilIcon } from "../../components/Icons";
+import { PickMenu } from "../../components/PickMenu";
+import { SureButton } from "../../components/SureButton";
+import { Card, Hint, Row, Section, SelectRow, SliderRow, ToggleRow } from "./controls";
 import { t } from "../../i18n";
-import { roving } from "../../lib/keyboard";
 import { ShortcutRecorder, normalizeShortcut } from "../../components/arc/shortcut-recorder/shortcut-recorder";
+import { AutoTextarea } from "../../components/AutoTextarea";
 
 type Persist = (next: AppSettings) => void;
 
 export function TasksSettings({ settings, persist }: { settings: AppSettings; persist: Persist }) {
-  const [models, setModels] = useState<LlmModel[]>([]);
-
-  useEffect(() => {
-    listModels()
-      .then((all) => setModels(all.filter((m) => m.verify_ok !== false)))
-      .catch(() => setModels([]));
-  }, []);
+  const models = useUsableModels();
 
   return (
     <Section title={t("المهام والمزوّدين")}>
@@ -91,32 +86,26 @@ export function EditorSettings() {
   }
   return (
     <Section title={t("رفيق جوّا محرّر الكود")}>
-      <Card>
-        <p className="text-sm font-medium">{t("Zed و JetBrains وأي محرّر بيحكي ACP")}</p>
-        <Hint>
-          {t("ضيف هالإعداد للمحرّر (بـ Zed: ملف settings.json) وبيطلع «Rafiq» بين الوكلاء. كل جلسة بالمحرّر بتصير محادثة برفيق على مجلد مشروعك، بالموديل الأول عندك، وكل خطوة بدها إذن بتسألك جوّا المحرّر. لازم يكون رفيق مفتوح.")}
-        </Hint>
-        <pre className="mt-3 overflow-x-auto rounded-xl p-3 font-mono text-[11px] leading-relaxed" dir="ltr" style={{ background: "var(--color-surface-2)" }}>
-          {snippet}
-        </pre>
-        <div className="mt-2 flex justify-end">
-          <Button variant="ghost" onClick={() => void copy()} className="px-3 py-1.5 text-xs">
-            {copied ? t("انتسخ") : t("انسخ الإعداد")}
-          </Button>
-        </div>
-      </Card>
+      <Row
+        label={t("Zed و JetBrains وأي محرّر بيحكي ACP")}
+        hint={t("ضيف هالإعداد للمحرّر (بـ Zed: ملف settings.json) وبيطلع «Rafiq» بين الوكلاء. كل جلسة بالمحرّر بتصير محادثة برفيق على مجلد مشروعك، بالموديل الأول عندك، وكل خطوة بدها إذن بتسألك جوّا المحرّر. لازم يكون رفيق مفتوح.")}
+        below={
+          <pre className="set-code" dir="ltr">
+            {snippet}
+          </pre>
+        }
+      >
+        <button type="button" className="tap tap-text tap-field" onClick={() => void copy()}>
+          {copied ? t("انتسخ") : t("انسخ الإعداد")}
+        </button>
+      </Row>
     </Section>
   );
 }
 
 /** Smart approvals (agent core/reviewer.py): a reviewer model clears plainly safe steps. */
 export function SmartApprovalSettings({ settings, persist }: { settings: AppSettings; persist: Persist }) {
-  const [models, setModels] = useState<LlmModel[]>([]);
-  useEffect(() => {
-    listModels()
-      .then((all) => setModels(all.filter((m) => m.verify_ok !== false)))
-      .catch(() => setModels([]));
-  }, []);
+  const models = useUsableModels();
   const on = settings.smart_approvals ?? false;
   return (
     <Section title={t("الموافقات الذكية")}>
@@ -207,61 +196,53 @@ export function WebSettings({ settings, persist }: { settings: AppSettings; pers
 
   return (
     <Section title={t("الويب والمتصفح")}>
-      <Card>
-        <p className="text-sm font-medium">{t("البحث على الويب")}</p>
-        <Hint>{t("قراءة الصفحات (web_fetch) شغّالة دايماً. للبحث اختار خدمة رسمية وحط مفتاحها — المفتاح بينحفظ بـ Windows Credential Manager.")}</Hint>
-        <div className="mt-3 flex flex-wrap gap-1 rounded-full p-1" style={{ background: "var(--color-surface-2)" }} role="radiogroup" aria-label={t("البحث على الويب")} ref={roving}>
-          {SEARCH.map((option) => {
-            const active = option.id === provider;
-            return (
-              <button
-                key={option.id}
-                role="radio"
-                aria-checked={active}
-                onClick={() => persist({ ...settings, web_search_provider: option.id })}
-                className="relative flex-1 rounded-full px-3 py-1.5 text-xs"
-                style={{ color: active ? "var(--color-on-inverse)" : "var(--color-ink-muted)" }}
-              >
-                {active && <motion.span layoutId="search-provider" className="absolute inset-0 rounded-full" style={{ background: "var(--color-inverse)" }} transition={snappy} />}
-                <span className="relative">{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
-          {SEARCH.find((s) => s.id === provider)?.hint}
-        </p>
-        {(provider === "brave" || provider === "tavily") && (
-          <div className="mt-2 flex items-center gap-2">
-            <input
-              type="password"
-              value={draftKey}
-              onChange={(e) => setDraftKey(e.currentTarget.value)}
-              placeholder={hasKey ? t("المفتاح محفوظ — اكتب واحد جديد لتبدّله") : t("الصق المفتاح هون")}
-              className="input min-w-0 flex-1"
-              dir="ltr"
-            />
-            <Button onClick={saveKey} disabled={saving || !draftKey.trim()}>
-              {t("احفظ")}
-            </Button>
-            {hasKey && (
-              <Button variant="ghost" onClick={() => void saveWebSearchKey(provider, "").then(setKeys)}>
-                {t("احذف")}
-              </Button>
-            )}
-          </div>
-        )}
-        {provider === "searxng" && (
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.currentTarget.value)}
-            onBlur={() => url !== (settings.searxng_url ?? "") && persist({ ...settings, searxng_url: url.trim() || null })}
-            placeholder="https://searx.example.org"
-            className="input mt-2 w-full"
-            dir="ltr"
-          />
-        )}
-      </Card>
+      <Row
+        label={t("البحث على الويب")}
+        hint={t("قراءة الصفحات (web_fetch) شغّالة دايماً. للبحث اختار خدمة رسمية وحط مفتاحها — المفتاح بينحفظ بـ Windows Credential Manager.")}
+        below={
+          provider === "none" ? null : (
+            <>
+              {provider === "searxng" ? (
+                <div className="set-field">
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.currentTarget.value)}
+                    onBlur={() => url !== (settings.searxng_url ?? "") && persist({ ...settings, searxng_url: url.trim() || null })}
+                    placeholder="https://searx.example.org"
+                    aria-label="SearXNG"
+                    className="input"
+                    dir="ltr"
+                  />
+                </div>
+              ) : (
+                <div className="set-field">
+                  <input
+                    type="password"
+                    value={draftKey}
+                    onChange={(e) => setDraftKey(e.currentTarget.value)}
+                    placeholder={hasKey ? t("المفتاح محفوظ — اكتب واحد جديد لتبدّله") : t("الصق المفتاح هون")}
+                    aria-label={t("الصق المفتاح هون")}
+                    className="input"
+                    dir="ltr"
+                  />
+                  <button type="button" className="tap tap-m tap-text tap-field" onClick={() => void saveKey()} disabled={saving || !draftKey.trim()}>
+                    {t("احفظ")}
+                  </button>
+                  {hasKey && <SureButton label={t("احذف")} onSure={() => void saveWebSearchKey(provider as "brave" | "tavily", "").then(setKeys)} />}
+                </div>
+              )}
+              <p className="set-note mt-1">{SEARCH.find((s) => s.id === provider)?.hint}</p>
+            </>
+          )
+        }
+      >
+        <PickMenu
+          label={t("البحث على الويب")}
+          value={provider}
+          options={SEARCH.map((s) => ({ value: s.id, label: s.label, hint: s.hint }))}
+          onChange={(web_search_provider) => persist({ ...settings, web_search_provider })}
+        />
+      </Row>
       <ToggleRow
         label={t("اعرض نافذة المتصفح")}
         hint={t("أدوات المتصفح بتشتغل على Microsoft Edge بملف تعريف خاص فيها (ما بتلمس حساباتك). طفّيها ليشتغل مخفي، أو شغّلها لتتفرج عليه وهو عم يشتغل.")}
@@ -346,7 +327,7 @@ export function BackgroundSettings({ settings, persist }: { settings: AppSetting
         onChange={(on) => void setQuick(on ? QUICK_ASK_SHORTCUTS[0] : null)}
       />
       {quick !== null && (
-        <div className="px-1 py-2">
+        <div className="set-more">
           <ShortcutRecorder
             label={t("الاختصار")}
             description={MAC ? t("اضغط عليه وسجّل أي اختصار فيه ⌘ أو ⌃ أو ⌥. بيشتغل بأي وقت، ورفيق شغّال بالخلفية.") : t("اضغط عليه وسجّل أي اختصار فيه Ctrl أو Alt. بيشتغل بأي وقت، ورفيق شغّال بالخلفية.")}
@@ -360,7 +341,7 @@ export function BackgroundSettings({ settings, persist }: { settings: AppSetting
         </div>
       )}
       {quickError && (
-        <p className="px-1 text-xs" style={{ color: "var(--color-danger)" }} role="alert">
+        <p className="set-bad" role="alert">
           {quickError}
         </p>
       )}
@@ -380,7 +361,7 @@ export function BackgroundSettings({ settings, persist }: { settings: AppSetting
         onChange={(on) => void setScreen(on ? SCREEN_ASK_SHORTCUT : null)}
       />
       {screen !== null && (
-        <div className="px-1 py-2">
+        <div className="set-more">
           <ShortcutRecorder
             label={t("اختصار الشاشة")}
             description={MAC ? t("اضغط عليه وسجّل أي اختصار فيه ⌘ أو ⌃ أو ⌥.") : t("اضغط عليه وسجّل أي اختصار فيه Ctrl أو Alt.")}
@@ -437,65 +418,64 @@ function QuickActionsEditor({ settings, persist }: { settings: AppSettings; pers
 
   return (
     <Card>
-      <p className="text-sm font-medium">{t("أوامرك بالمربع السريع")}</p>
+      <p className="set-name">{t("أوامرك بالمربع السريع")}</p>
       <Hint>{t("بتطلع جنب ترجم وصحّح ولخّص. اكتب شو بدك يعمل بالنص، متل «حوّلها لهجة رسمية» أو «اكتبها تغريدة».")}</Hint>
       {actions.length > 0 && (
-        <ul className="mt-3 divide-y rounded-lg border" style={{ borderColor: "var(--color-border)" }}>
+        <ul className="set-list">
           {actions.map((action) => (
-            <li key={action.id} className="flex items-start gap-3 px-3 py-2" style={{ borderColor: "var(--color-border)" }}>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium" dir="auto">
-                  {action.label}
-                </p>
-                <p className="truncate text-xs" style={{ color: "var(--color-ink-muted)" }} dir="auto">
-                  {action.prompt}
-                </p>
-              </div>
-              <Button variant="ghost" onClick={() => edit(action)}>
-                {t("عدّل")}
-              </Button>
-              <Button variant="ghost" onClick={() => remove(action.id)} aria-label={t("احذف {0}", { 0: action.label })}>
-                {t("احذف")}
-              </Button>
+            <li key={action.id}>
+              <p className="min-w-0 flex-1 truncate" title={action.prompt}>
+                <bdi className="font-medium">{action.label}</bdi>{" "}
+                <bdi style={{ color: "var(--color-ink-muted)" }}>{action.prompt}</bdi>
+              </p>
+              <button type="button" className="tap" onClick={() => edit(action)} aria-label={t("عدّل {0}", { 0: action.label })} title={t("عدّل")}>
+                <PencilIcon className="h-4 w-4" />
+              </button>
+              <SureButton className="tap" label={t("احذف {0}", { 0: action.label })} onSure={() => remove(action.id)} />
             </li>
           ))}
         </ul>
       )}
       {(editing !== null || actions.length < MAX_QUICK_ACTIONS) && (
-        <div className="mt-3 grid gap-2">
-          <input
-            value={label}
-            onChange={(e) => setLabel(e.currentTarget.value)}
-            placeholder={t("اسم الأمر، مثلاً: لهجة رسمية")}
-            aria-label={t("اسم الأمر")}
-            maxLength={40}
-            className="input w-full"
-            dir={label ? "auto" : undefined}
-          />
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.currentTarget.value)}
-            placeholder={t("شو يعمل بالنص، مثلاً: أعد كتابة النص بلغة رسمية مناسبة لإيميل شغل.")}
-            aria-label={t("شو يعمل بالنص")}
-            maxLength={2000}
-            rows={3}
-            className="input w-full resize-y"
-            dir={prompt ? "auto" : undefined}
-          />
+        <>
+          <div className="set-field">
+            <input
+              value={label}
+              onChange={(e) => setLabel(e.currentTarget.value)}
+              placeholder={t("اسم الأمر، مثلاً: لهجة رسمية")}
+              aria-label={t("اسم الأمر")}
+              maxLength={40}
+              className="input"
+              dir={label ? "auto" : undefined}
+            />
+            {editing && (
+              <button type="button" className="tap tap-m tap-text" onClick={clear}>
+                {t("إلغاء")}
+              </button>
+            )}
+            <button type="button" className="tap tap-m tap-text tap-field" onClick={save} disabled={!label.trim() && !prompt.trim()}>
+              {editing ? t("احفظ التعديل") : t("ضيف الأمر")}
+            </button>
+          </div>
+          {/* What it does comes after its name: until then the row stays one line. */}
+          {(label || prompt) && (
+            <AutoTextarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.currentTarget.value)}
+              placeholder={t("شو يعمل بالنص، مثلاً: أعد كتابة النص بلغة رسمية مناسبة لإيميل شغل.")}
+              aria-label={t("شو يعمل بالنص")}
+              maxLength={2000}
+              rows={2}
+              className="input mt-2 w-full"
+              dir={prompt ? "auto" : undefined}
+            />
+          )}
           {error && (
-            <p className="text-xs" style={{ color: "var(--color-danger)" }} role="alert">
+            <p className="set-bad" role="alert">
               {error}
             </p>
           )}
-          <div className="flex gap-2">
-            <Button onClick={save}>{editing ? t("احفظ التعديل") : t("ضيف الأمر")}</Button>
-            {editing && (
-              <Button variant="ghost" onClick={clear}>
-                {t("إلغاء")}
-              </Button>
-            )}
-          </div>
-        </div>
+        </>
       )}
     </Card>
   );
