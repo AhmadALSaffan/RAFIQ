@@ -134,6 +134,8 @@ The whole interface is Arabic and right-to-left from the ground up, everything r
 
 ## Architecture
 
+> The full design (use cases, sequence and state diagrams, data model, security, decisions) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ```mermaid
 flowchart LR
     shell["Tauri shell<br/>tray · quick ask · updates"] --> pages
