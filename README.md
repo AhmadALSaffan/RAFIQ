@@ -71,12 +71,12 @@ The whole interface is Arabic and right-to-left from the ground up, everything r
 
 <div align="center">
 
-| Rafiq works on your issues | Select text anywhere · Word in Arabic | The welcome |
+| It asks first | From words to a page | A film from a story |
 |:---:|:---:|:---:|
-| [<img src="docs/videos/integrations.webp" width="100%" alt="Rafiq splits an issue, asks before writing, and moves it along with the task">](docs/videos/integrations.mp4) | [<img src="docs/videos/rafiq-0.5.webp" width="100%" alt="Select text in an email, press the shortcut, translate">](docs/videos/rafiq-0.5.mp4) | [<img src="docs/videos/typewriter-dark.webp" width="100%" alt="The start button types its label">](docs/videos/typewriter-dark.mp4) |
-| 12 trackers; the model splits issues and starts tasks with your approval, and the issue moves from *To Do* to *In Review* with a branch and a pull request. **54 s** | Press Ctrl+Shift+Space over selected text: translate, fix, rephrase, summarise, reply — and Word documents that read right to left. **47 s** | The welcome's start button types itself out, and again on hover. **10 s** · [light](docs/videos/typewriter-light.mp4) |
+| [<img src="docs/videos/rafiq-asks.webp" width="100%" alt="Rafiq asks before it overwrites a file, and waits while evening turns to night">](docs/videos/rafiq-asks.mp4) | [<img src="docs/videos/rafiq-designs.webp" width="100%" alt="A landing page appears on the screen next to a morning coffee">](docs/videos/rafiq-designs.mp4) | [<img src="docs/videos/rafiq-films.webp" width="100%" alt="A rocket launch, Jupiter and Saturn play on the screen of a desk at night">](docs/videos/rafiq-films.mp4) |
+| Before a step changes anything, Rafiq shows it and waits for you, even if you come back hours later. **18 s** | Describe the page you need, and see it live beside the chat. **17 s** | Tell the story and Rafiq films it. The one on the screen was made with Rafiq's own motion engine. **18 s** |
 
-<sub>Click a preview for the full video. These were recorded before 0.6.0's new design.</sub>
+<sub>Click a preview for the full video, with sound.</sub>
 
 </div>
 
