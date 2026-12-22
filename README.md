@@ -136,28 +136,26 @@ The whole interface is Arabic and right-to-left from the ground up, everything r
 
 ```mermaid
 flowchart LR
-    shell["Tauri shell · Rust<br/>tray · quick-ask window · updates"] --> pages
-    subgraph pages["React UI · Arabic-first, RTL"]
+    shell["Tauri shell<br/>tray · quick ask · updates"] --> pages
+    subgraph pages["React UI"]
         direction TB
         p1["home · chat · tasks · my work"]
         p2["models · connections · notes"]
         p3["designs · video · council"]
         p4["settings · memory · updates"]
     end
-    shell -->|"picks a free port and a new token,<br/>then starts the agent"| api
-    pages -->|"HTTP · SSE · WebSocket"| api["api<br/>one module per domain"]
-    api --> core["core<br/>the agent loop · chats · tasks<br/>permissions · schedules"]
-    core --> llm["llm<br/>LiteLLM · Copilot SDK · ChatGPT plan"]
-    core --> tools["tools<br/>files · shell · web · browser<br/>Word · Excel · slides"]
+    shell --> api["api<br/>FastAPI routes"]
+    pages --> api
+    api --> core["core<br/>agent loop · tasks · permissions"]
+    core --> llm["llm · auth<br/>your models and accounts"]
+    core --> tools["tools<br/>files · shell · web · Office"]
     core --> integrations["integrations<br/>12 issue trackers"]
-    core --> motion["motion<br/>scenes · checks · export"]
-    core --> storage["storage<br/>tables · secrets"]
-    mcp["mcp_bridge<br/>your MCP servers"] --> tools
-    tools --> motion
-    llm --> auth["auth<br/>keys · account sign-in"]
-    auth --> storage
-    storage --> db[("SQLite<br/>on your computer")]
-    storage --> vault[("Credential Manager<br/>or macOS Keychain")]
+    core --> mcp["mcp_bridge<br/>your MCP servers"]
+    tools --> motion["motion<br/>scenes · export"]
+    llm --> storage["storage<br/>SQLite · system vault"]
+    tools --> storage
+    integrations --> storage
+    mcp --> storage
 ```
 
 - **The interface shows, the agent decides.** The React side renders and calls. Everything that thinks or touches your machine is in the Python agent, a separate process that the Rust shell starts and stops with the app.
