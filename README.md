@@ -35,25 +35,24 @@
 
 ---
 
-## What's new · v0.6.0
+## What's new · v0.6.1
 
 <!-- Every release: replace docs/whats-new/latest.webp with the release's picture (the same
      one the app's What's new dialog shows) and update the version, points and link below. -->
 
 <div align="center">
 
-<img src="docs/whats-new/latest.webp" width="80%" alt="Rafiq 0.6.0: a whole new Rafiq">
+<img src="docs/whats-new/latest.webp" width="80%" alt="Rafiq 0.6.1: test what your agent knows">
 
 </div>
 
-**A whole new Rafiq.**
-- **One design, every page:** home, chat, tasks, Creative Studio, work, models, notes and settings are redrawn in one style, light and dark.
-- **A home screen that starts anything:** one box for a chat, a document, a design, a video or a scheduled task, with your recent chats, documents and today's tasks under it.
-- **Faster, smoother chats:** steps fold into one line, files show as cards you can open, formulas are drawn, a reply that was cut off can go on, and what you haven't sent is kept.
-- **Realistic 3D films from a few words:** ready shots (space, places, products, launch videos) built from real skies, models, materials and planet maps.
-- **Models:** add one in three steps, and replace an expired key without setting the agent up again.
+**Test what your agent knows.**
+- **A test for its knowledge:** Rafiq writes questions from the agent's own files, searches for each one, and says for how many it found the right passage, with every miss shown. The same questions are asked again after a change, so before and after compare.
+- **PDF and Word files** in an agent's knowledge base, Arabic ones too. A source in a PDF names its page.
+- **A smarter order (optional):** a model reads the best twenty passages and puts the ones that answer first. The test shows whether it helps on your files.
+- **The terminal, rewritten:** the input stays at the bottom while the chat scrolls above it, Arabic reads right in every Windows terminal, and `rafiq update` updates it.
 
-Full notes: [v0.6.0](https://github.com/AhmadALSaffan/RAFIQ/releases/tag/v0.6.0) · every release: [Releases](https://github.com/AhmadALSaffan/RAFIQ/releases)
+Full notes: [v0.6.1](https://github.com/AhmadALSaffan/RAFIQ/releases/tag/v0.6.1) · every release: [Releases](https://github.com/AhmadALSaffan/RAFIQ/releases)
 
 ---
 
@@ -209,7 +208,7 @@ flowchart LR
 - ▶️ **Resume a failed task** — A task that failed, was cancelled, or was cut off when the app closed can carry on from where it stopped: the agent is handed what it already did, so finished steps aren't repeated, and on a git folder the review covers both runs together. “Run it again” is still there to start over from the top
 - 🗺️ **Plan first, or step by step** — A task can write its plan and wait for your approval (edit it first if you like) before touching anything, or ask before every single write and command
 - 👀 **See the diff before you allow it** — When a task or chat wants to write a file, the permission card shows exactly what will change, not just the file name
-- 📚 **Per-agent knowledge bases** — Attach local folders to an agent and it answers from them with clickable citations to the exact lines; other agents can't read them. See [RAG / Agent Knowledge Bases](#rag--agent-knowledge-bases)
+- 📚 **Per-agent knowledge bases** — Attach local folders to an agent and it answers from them with clickable citations to the exact lines or page; other agents can't read them. PDF, Word, Markdown and text files, and a built-in test that measures how often the search finds the right passage. See [RAG / Agent Knowledge Bases](#rag--agent-knowledge-bases)
 - 🧠 **Memory across chats** — “Remember that I…” and Rafiq keeps it (behind its own permission, so you see what's saved); every later chat and task knows it, and Settings lets you edit or delete anything
 - 🗂️ **Workspaces** — A project's folder, default model and standing instructions in one place; switch workspace and chats, tasks and designs filter to it
 - 📤 **Share a chat** — Export any chat as a single self-contained HTML page (light and dark, tool cards included) or as Markdown
@@ -229,7 +228,7 @@ flowchart LR
 - 💾 **Backup and restore** — Settings → General saves chats, tasks, settings, models, memory, skills and attachments in one zip — never a key — and restores it after showing what's inside, keeping a copy of what it replaces
 - 📜 **Logs in the app** — Rafiq's own log and each MCP server's, with a filter, copy and live refresh; keys, tokens and passwords are masked before they reach the screen
 - 🧩 **Skills you install** — Paste a GitHub repository, a folder in one, a raw `SKILL.md` or a zip and it becomes a skill; skills can bring their own `/` commands, announced when they land. Two bundled design skills (`design-taste`, Vercel's `web-interface-guidelines`) keep generated UI from looking generated
-- ⌨️ **`rafiq` on the command line** — `rafiq task "…" --wait`, `rafiq chat "…"`, `rafiq tasks`, `rafiq approve` — from any terminal while the app runs (see `API.md`)
+- ⌨️ **`rafiq` on the command line** — `rafiq task "…" --wait`, `rafiq chat "…"`, `rafiq tasks`, `rafiq approve` — from any terminal while the app runs (see `API.md`). `rafiq` alone is a chat on the current folder: the input stays at the bottom while the conversation scrolls above it, you keep typing while it answers (your messages wait their turn), a live count shows the seconds and tokens, and Arabic reads right in Windows Terminal, the classic console and VS Code; `rafiq update` gets the newest version, and small signed updates of the terminal alone arrive by themselves
 - 📌 **Project instructions** — Put a `RAFIQ.md` (or `AGENTS.md`) in a project and every chat and task there reads it first: build commands, conventions, what not to touch
 - 🔌 **MCP servers, one click** — A catalogue of official servers with their logos: sign in through the browser (Notion, Linear, Atlassian, Sentry, Stripe, Figma — OAuth with PKCE, tokens in Windows Credential Manager, refreshed automatically), paste one token (GitHub, Supabase, Brave, Slack), or just connect (Playwright, Fetch, Context7, Docker…). No command lines unless you pick “custom”. Rafiq says when Node, uv or Docker is missing and turns a failed connection into a reason you can act on (a 401 is “token wrong or expired”, not “TaskGroup error”)
 - 🌍 **Web and browser** — `web_fetch` reads pages and PDFs as text; `web_search` uses Brave, Tavily, or your own SearXNG; and a real browser (Microsoft Edge, with its own profile) lets the agent click, type, and test `localhost` apps
@@ -261,10 +260,10 @@ Each agent (a model you added on the **Models** page) can have its own knowledge
 
 ### How it works
 
-1. **Indexing.** Rafiq walks the folder, reads every Markdown and text file, and cuts it into passages: at Markdown headings first (the heading path, like `Billing handbook › Refund policy`, is kept), then into pieces of about 1,200 characters at blank lines. Each passage keeps its source, its path relative to the folder, its heading and its line range. The words go into a local full-text index (SQLite FTS5, with Arabic folded the way chat search folds it). With search by meaning turned on, each passage also gets an embedding vector.
-2. **Retrieval.** The agent gets a `knowledge_base_search` tool. It passes the question as asked plus key words in Arabic *and* English. Rafiq first reads which folders this agent may use, at that moment, and filters by them inside the query, so another folder's passages are never ranked, let alone returned. Matches by words and (when on) by meaning are fused, and the best six come back, each with a citation ID like `[kb-2b89a9c35a]`, its file, heading and lines.
+1. **Indexing.** Rafiq walks the folder, reads every Markdown, text, PDF and Word file, and cuts it into passages: at headings first (the heading path, like `Billing handbook › Refund policy`, is kept), then into pieces of about 1,200 characters at blank lines. Each passage keeps its source, its path relative to the folder, its heading, and its line range (in a PDF, its page). The words go into a local full-text index (SQLite FTS5, with Arabic folded the way chat search folds it). With search by meaning turned on, each passage also gets an embedding vector.
+2. **Retrieval.** The agent gets a `knowledge_base_search` tool. It passes the question as asked plus key words in Arabic *and* English. Rafiq first reads which folders this agent may use, at that moment, and filters by them inside the query, so another folder's passages are never ranked, let alone returned. Matches by words and (when on) by meaning are fused, and the best six come back (with the *smarter order* on, a model first reads the best twenty and puts them in order), each with a citation ID like `[kb-2b89a9c35a]`, its file, heading, and lines or page.
 3. **Answering.** The agent answers only from those passages and puts the ID after each fact. Before the reply is accepted, Rafiq checks that every ID it cites was returned by a search in this reply; an unknown ID sends the answer back to be rewritten. When the passages don't answer the question, the agent says the knowledge base doesn't have enough evidence instead of answering from memory.
-4. **Citations.** In the chat, each valid ID becomes a numbered link, and the sources are listed under the reply. An ID that wasn't returned in this reply is marked *unverified source* and never becomes a link. Opening a citation asks the agent's access again, shows the file with the cited lines highlighted, and **Open file** opens it in VS Code at the first line (when VS Code is installed) or in the program your system uses for that file.
+4. **Citations.** In the chat, each valid ID becomes a numbered link, and the sources are listed under the reply. An ID that wasn't returned in this reply is marked *unverified source* and never becomes a link. Opening a citation asks the agent's access again, shows the file with the cited lines highlighted, and **Open file** opens it in VS Code at the first line (when VS Code is installed) or in the program your system uses for that file (always, for PDF and Word).
 
 A citation ID is a hash of the folder, the file and the passage's text: the same passage keeps its ID across refreshes, and a changed one gets a new ID.
 
@@ -296,7 +295,33 @@ A citation ID is a hash of the folder, the file and the passage's text: the same
 
 ### Supported files
 
-`.md`, `.markdown` and `.txt`, UTF-8 (or UTF-16 with a byte-order mark), up to 5 MB each and 10,000 files per folder. Hidden folders and the usual build and dependency folders (`node_modules`, `.git`, `dist`, `build`, `.venv`…) are skipped. PDF and Office files aren't read by knowledge bases yet; the app-wide knowledge folder in Settings → Memory reads them for every chat, by page.
+`.md`, `.markdown` and `.txt`, UTF-8 (or UTF-16 with a byte-order mark), up to 5 MB each; `.pdf` and `.docx`, up to 60 MB each; 10,000 files per folder. Hidden folders and the usual build and dependency folders (`node_modules`, `.git`, `dist`, `build`, `.venv`…) are skipped. 
+
+- **PDF:** the text is put back together from where each letter stands on the page, because the order stored in an Arabic PDF is often scrambled. Scanned pages have no text, and files with a password can't be opened; the folder says how many files gave nothing to read.
+- **Word:** headings, paragraphs and tables. Word files have no fixed pages, so their citations name the heading.
+- A folder indexed before 0.6.1 shows a hint to refresh it, which adds its PDF and Word files. Rafiq doesn't do it by itself, because with search by meaning through a provider their text would be sent out.
+
+### The smarter order
+
+Search by words and by meaning is quick, but it scores each passage without reading it against the question. With **Smarter order** on (Knowledge section, one setting for all agents), a model gets the question and the best twenty passages, and says which ones answer it, best first (a *reranker*). It can only reorder: what it leaves out follows in the search's own order, and if it's slow or answers something else, that order stands. A model on this computer reads ten passages, and the start of each. It's off by default: it adds one model request to each search, and the passages go to that model's provider.
+
+### Testing the search
+
+**Test its knowledge**, in the same section, measures how often the search finds the right passage:
+
+1. Rafiq picks passages at random across the agent's files, and the model writes one question that each of them answers. The passage a question came from is its right answer.
+2. The key words of each question are written in a second call that sees only the question, as in a chat. Written together with the question, they'd be copied from the passage and the score would look better than it is.
+3. Every question is searched each way the agent can search: by words, by words and meaning, and with the smarter order. It counts as found when its passage is among the first six, which is what the agent reads.
+
+| Shown | Name in the literature | Meaning |
+|---|---|---|
+| Found 17 of 20 | recall@6 | The share of questions whose passage came back |
+| First result 12 | hit@1 | Those where it came back at the top |
+| (kept in the result) | MRR | The average of 1 / place |
+
+The questions are kept, so the next test asks the same ones and the two numbers can be compared. A question whose passage changed is dropped. Every miss is listed with the right passage and the one that came instead. The cost is estimated before you start, and the test can be stopped.
+
+It measures the search, not the wording of the answers. The same fact written in another file counts as a miss, so the real number is a little better than the one shown.
 
 ### Where the index lives
 
@@ -326,6 +351,8 @@ One SQLite file on this computer, next to the app's database: `%APPDATA%\Rafiq\a
 | Indexing, search by meaning through **Ollama** | Nothing (it runs on this computer) | — |
 | Indexing, search by meaning through **one of your agents** (OpenAI, Gemini, Mistral, Cohere…) | The text of every passage | That agent's provider, for embeddings |
 | Searching, with that same setting | The question | That provider, for its embedding |
+| Searching, with the **smarter order** on | The question and the best twenty passages | The provider of the agent that orders them (nothing leaves when it's local) |
+| **Testing** the search | The passages the questions are written from; with the smarter order, twenty more for each question | The agent's provider (and the one that orders them) |
 | Answering | The passages found, with your question | The provider of the agent you're chatting with (nothing leaves when that agent is local, like Ollama or LM Studio) |
 
 The Knowledge section says which of these applies before you add anything, and every answer that used a knowledge base says under it where the passages went.
@@ -337,13 +364,16 @@ The Knowledge section says which of these applies before you add anything, and e
 | Piece | File |
 |---|---|
 | Index, passages, grants, retrieval, citations | `apps/agent/rafiq_agent/core/agent_knowledge.py` |
+| Reading Markdown, text, PDF and Word | `apps/agent/rafiq_agent/core/kb_reader.py` |
+| The smarter order | `apps/agent/rafiq_agent/core/rerank.py` |
+| The test of the search | `apps/agent/rafiq_agent/core/search_quality.py` |
 | Embedding adapter (off / Ollama / an agent's provider) | `apps/agent/rafiq_agent/core/embeddings.py` |
 | The `knowledge_base_search` tool | `apps/agent/rafiq_agent/tools/agent_knowledge.py` |
 | API (`/settings/knowledge-bases/…`) | `apps/agent/rafiq_agent/api/agent_knowledge.py` |
 | Citation check before a reply is accepted | `apps/agent/rafiq_agent/core/chat_service.py` (`_source_check`) |
-| Knowledge section on the agent's card | `apps/desktop/src/features/models/AgentKnowledge.tsx` |
+| Knowledge section on the agent's card | `apps/desktop/src/features/models/AgentKnowledge.tsx`, `KnowledgeTest.tsx` |
 | Citation links, sources list and viewer | `apps/desktop/src/features/chat/citations.tsx` |
-| Tests | `apps/agent/tests/test_agent_knowledge.py`, `apps/desktop/src/features/chat/citations.test.ts` |
+| Tests | `apps/agent/tests/test_agent_knowledge.py`, `apps/agent/tests/test_search_quality.py`, `apps/desktop/src/features/chat/citations.test.ts` |
 
 ---
 
@@ -388,11 +418,12 @@ Run `Rafiq_<version>_x64-setup.exe`. It installs for the current user (no admini
 > ⚠️ The installer is not code-signed yet, so Windows SmartScreen may show a warning. Choose **More info → Run anyway**. You can check the download against `SHA256SUMS.txt` from the same release:
 >
 > ```powershell
-> Get-FileHash .\Rafiq_0.6.0_x64-setup.exe -Algorithm SHA256
+> Get-FileHash .\Rafiq_0.6.1_x64-setup.exe -Algorithm SHA256
 > ```
 
 **Only the terminal** (`rafiq`, no app): one line installs it for the current user, checks the
-download against its published SHA-256, and puts `rafiq` on your PATH. Run it again to update.
+download against its published SHA-256, and puts `rafiq` on your PATH. `rafiq update` gets the newest version later; small
+updates of the terminal alone (signed, checked at every start) arrive by themselves, and `RAFIQ_NO_UPDATES=1` turns that off.
 
 ```powershell
 irm https://rafiqagent.com/install.ps1 | iex

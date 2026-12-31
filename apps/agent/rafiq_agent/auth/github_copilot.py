@@ -191,7 +191,7 @@ class GitHubCopilotAdapter:
             raise AuthError(tr("GitHub رفض التوكن."))
         user = resp.json()
         return ConnectedIdentity(
-            token=token, external_id=str(user.get("id", "")), label=user.get("login", "GitHub")
+            token=token, external_id=str(user.get("id", "")), label=user.get("email") or user.get("login", "GitHub")
         )
 
     async def check(self, token: str) -> None:

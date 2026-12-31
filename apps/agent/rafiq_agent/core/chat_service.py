@@ -655,6 +655,8 @@ class ChatTurn:
         part["sent_to"] = None if getattr(self, "local", False) else getattr(self, "provider", None)
         # The question itself went to the embedding provider to search by meaning.
         part["embedded_with"] = found.embedder if found.embedder and not found.embedder_local else None
+        # The smarter order read the best passages with another model, maybe elsewhere.
+        part["ranked_by"] = found.reranker_provider
         self._emit({"type": "citations", "part": part})
 
     async def _fold(self) -> None:

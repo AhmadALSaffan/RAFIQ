@@ -12,6 +12,7 @@ app applies.
     rafiq --lang en        in English (ar, en, ru; /lang switches it and remembers)
     rafiq "what to do"     start with that message
     rafiq -c / -r          continue the last chat in this folder / pick one
+    rafiq update           the newest version (terminal_update.py)
     rafiq -p "what to do"  print mode: one reply on stdout and out (pipe text in too;
                            --yes allows steps that need permission, --output-format json)
 
@@ -32,12 +33,14 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
 
+from rafiq_agent import terminal_pack
 from rafiq_agent.acp import AgentApi, tool_title
 
 MAX_RESULT_LINES = 4
@@ -159,8 +162,50 @@ TEXTS: dict[str, dict[str, str]] = {
         "custom_cmd": "أمر من {file}",
         "bug_opened": "فتحت صفحة البلاغات بالمتصفح.",
         "thought": "فكّر",
-        "update_hint": "لتحدّث رفيق: حدّث التطبيق، أو إذا منزّل الطرفية لحالها شغّل:",
-        "screen_hint": "Esc للرجوع · الأسهم للتمرير",
+        "busy_hint": "وقّفه بـ Esc",
+        "working": "رفيق عم يشتغل…",
+        "writing": "رفيق عم يكتب…",
+        "waiting": "ناطر موافقتك",
+        "tokens": "توكن",
+        "info_model": "الموديل",
+        "info_account": "الحساب",
+        "info_folder": "المجلد",
+        "info_branch": "الفرع",
+        "local": "محلي",
+        "key_commands": "كل الأوامر",
+        "key_file": "ضيف ملف",
+        "key_shell": "شغّل أمر بالطرفية",
+        "key_mode": "غيّر الوضع",
+        "key_stop": "وقّف الرد",
+        "key_scroll": "اطلع بالمحادثة",
+        "copied_short": "انتسخ",
+        "below": "{count} سطر تحت · End للنزول",
+        "view_hint": "ارجع بـ Esc · مرّر بالعجلة أو PageUp",
+        "list_hint": "↑↓ للاختيار · Enter · Esc للإلغاء",
+        "filter_hint": "اكتب لتدوّر · ↑↓ · Enter · Esc للإلغاء",
+        "answer_hint": "أكّد بـ Enter · ألغِ بـ Esc",
+        "scroll_help": "العجلة أو PageUp / PageDown لتطلع وتنزل بالمحادثة · اسحب بالماوس لتنسخ",
+        "stopping": "عم يوقف…",
+        "queued": "بالدور",
+        "queue_edit": "↑ لتعدّلها",
+        "placeholder_busy": "اكتب رسالتك الجاية، بتنبعت بس يخلص",
+        "tab_help": "Tab بيفتح أول أمر بالقائمة · اللي بتكتبه والرد ماشي بينطر دوره، و↑ بيرجّعه لتعدّله",
+        "up_screen": "تحدّثت الطرفية. اكتب rafiq لتشوف الجديد.",
+        "up_ready": "نزل تحديث للطرفية، بيشتغل من الفتحة الجاية.",
+        "up_source": "رفيق شغّال من الكود، فما في شي يتحدّث. اسحب آخر نسخة بـ git pull.",
+        "up_checking": "عم يشوف إذا في نسخة جديدة…",
+        "up_offline": "ما قدرت أوصل لصفحة التحديثات: {why}",
+        "up_latest": "عندك آخر نسخة ({version}).",
+        "up_found": "في نسخة جديدة: {new} (عندك {version}).",
+        "up_app_open": "رفيق مفتوح، والتحديث رح يسكّره ويوقف أي مهمة شغّالة. نكمّل؟",
+        "up_others": "رفيق مفتوح بطرفية تانية. سكّرها وجرّب مرة تانية.",
+        "up_download": "عم ينزّل {new}",
+        "up_bad": "الملف اللي نزل ما بيطابق توقيع رفيق، فما تنصّب شي.",
+        "up_failed": "ما زبط التحديث، ونسختك بعدها متل ما هي: {why}",
+        "up_done": "تحدّث رفيق لـ {new}. اكتب rafiq لتبدأ.",
+        "up_installer": "نزل {new} وبلّش التنصيب بشباك صغير. بس يخلص اكتب rafiq.",
+        "up_reopen": "تحدّث رفيق لـ {new}. سكّر التطبيق وافتحه من جديد لتشتغل النسخة الجديدة.",
+        "up_yes": "[y] نعم  [n] لا › ",
         "status_title": "الحالة",
         "cost_title": "المصروف",
         "add_model_opt": "+ ضيف موديل",
@@ -288,8 +333,50 @@ TEXTS: dict[str, dict[str, str]] = {
         "custom_cmd": "command from {file}",
         "bug_opened": "Opened the issues page in your browser.",
         "thought": "Thought",
-        "update_hint": "To update Rafiq: update the app, or if you installed the terminal on its own, run:",
-        "screen_hint": "Esc to go back · ↑↓ to scroll",
+        "busy_hint": "Esc to stop",
+        "working": "Rafiq is working…",
+        "writing": "Rafiq is writing…",
+        "waiting": "waiting for your OK",
+        "tokens": "tokens",
+        "info_model": "Model",
+        "info_account": "Account",
+        "info_folder": "Folder",
+        "info_branch": "Branch",
+        "local": "Local",
+        "key_commands": "all the commands",
+        "key_file": "add a file",
+        "key_shell": "run a shell command",
+        "key_mode": "change the mode",
+        "key_stop": "stop the reply",
+        "key_scroll": "scroll the chat",
+        "copied_short": "Copied",
+        "below": "{count} lines below · End to go down",
+        "view_hint": "Esc to go back · wheel or PageUp to scroll",
+        "list_hint": "↑↓ to choose · Enter · Esc to cancel",
+        "filter_hint": "Type to search · ↑↓ · Enter · Esc to cancel",
+        "answer_hint": "Enter to confirm · Esc to cancel",
+        "scroll_help": "Wheel or PageUp / PageDown scrolls the chat · drag with the mouse to copy",
+        "stopping": "Stopping…",
+        "queued": "queued",
+        "queue_edit": "↑ to edit",
+        "placeholder_busy": "Type your next message; it goes when this one is done",
+        "tab_help": "Tab opens the first command in the menu · what you type during a reply waits its turn, and ↑ brings it back to edit",
+        "up_screen": "The terminal is updated. Type rafiq to see what's new.",
+        "up_ready": "A terminal update is ready; it starts the next time you open rafiq.",
+        "up_source": "Rafiq runs from its source here, so there is nothing to update. Use git pull.",
+        "up_checking": "Checking for a new version…",
+        "up_offline": "Couldn't reach the updates page: {why}",
+        "up_latest": "You have the latest version ({version}).",
+        "up_found": "There is a new version: {new} (you have {version}).",
+        "up_app_open": "Rafiq is open. Updating closes it and stops any task that is running. Go on?",
+        "up_others": "Rafiq is open in another terminal. Close it, then try again.",
+        "up_download": "Downloading {new}",
+        "up_bad": "The download doesn't match Rafiq's signature. Nothing was installed.",
+        "up_failed": "The update didn't work, and your version is unchanged: {why}",
+        "up_done": "Rafiq is now {new}. Type rafiq to start.",
+        "up_installer": "Downloaded {new}; a small window is installing it. When it's done, type rafiq.",
+        "up_reopen": "Rafiq is now {new}. Quit the app and open it again to use the new version.",
+        "up_yes": "[y] yes  [n] no › ",
         "status_title": "Status",
         "cost_title": "Spending",
         "add_model_opt": "+ Add a model",
@@ -417,8 +504,50 @@ TEXTS: dict[str, dict[str, str]] = {
         "custom_cmd": "команда из {file}",
         "bug_opened": "Открыл страницу ошибок в браузере.",
         "thought": "Размышления",
-        "update_hint": "Чтобы обновить Rafiq: обновите приложение, а если терминал установлен отдельно, выполните:",
-        "screen_hint": "Esc — назад · ↑↓ — прокрутка",
+        "busy_hint": "Esc — остановить",
+        "working": "Rafiq работает…",
+        "writing": "Rafiq пишет…",
+        "waiting": "ждёт вашего ответа",
+        "tokens": "токенов",
+        "info_model": "Модель",
+        "info_account": "Аккаунт",
+        "info_folder": "Папка",
+        "info_branch": "Ветка",
+        "local": "Локально",
+        "key_commands": "все команды",
+        "key_file": "добавить файл",
+        "key_shell": "команда терминала",
+        "key_mode": "сменить режим",
+        "key_stop": "остановить ответ",
+        "key_scroll": "прокрутить чат",
+        "copied_short": "Скопировано",
+        "below": "ещё {count} строк ниже · End — вниз",
+        "view_hint": "Esc — назад · колесо или PageUp — прокрутка",
+        "list_hint": "↑↓ — выбор · Enter · Esc — отмена",
+        "filter_hint": "Введите для поиска · ↑↓ · Enter · Esc — отмена",
+        "answer_hint": "Enter — подтвердить · Esc — отмена",
+        "scroll_help": "Колесо или PageUp / PageDown прокручивает чат · выделите мышью, чтобы скопировать",
+        "stopping": "Останавливаю…",
+        "queued": "в очереди",
+        "queue_edit": "↑ — изменить",
+        "placeholder_busy": "Напишите следующее сообщение: оно уйдёт после этого ответа",
+        "tab_help": "Tab открывает первую команду меню · написанное во время ответа ждёт очереди, ↑ возвращает его для правки",
+        "up_screen": "Терминал обновлён. Введите rafiq, чтобы увидеть новое.",
+        "up_ready": "Обновление терминала загружено и включится при следующем запуске.",
+        "up_source": "Rafiq запущен из исходного кода, обновлять нечего. Используйте git pull.",
+        "up_checking": "Проверяю новую версию…",
+        "up_offline": "Страница обновлений недоступна: {why}",
+        "up_latest": "У вас последняя версия ({version}).",
+        "up_found": "Есть новая версия: {new} (у вас {version}).",
+        "up_app_open": "Rafiq открыт. Обновление закроет его и остановит текущие задачи. Продолжить?",
+        "up_others": "Rafiq открыт в другом терминале. Закройте его и попробуйте снова.",
+        "up_download": "Загружаю {new}",
+        "up_bad": "Загруженный файл не совпадает с подписью Rafiq. Ничего не установлено.",
+        "up_failed": "Обновить не удалось, ваша версия не изменилась: {why}",
+        "up_done": "Rafiq обновлён до {new}. Введите rafiq, чтобы начать.",
+        "up_installer": "Версия {new} загружена, её ставит небольшое окно. Когда закончит, введите rafiq.",
+        "up_reopen": "Rafiq обновлён до {new}. Закройте приложение и откройте снова.",
+        "up_yes": "[y] да  [n] нет › ",
         "status_title": "Статус",
         "cost_title": "Расходы",
         "add_model_opt": "+ Добавить модель",
@@ -455,8 +584,6 @@ PROVIDERS = [
 MAX_LISTED = 25
 ISSUES = "https://github.com/AhmadALSaffan/RAFIQ/issues/new"
 RELEASES_API = "https://api.github.com/repos/AhmadALSaffan/RAFIQ/releases/latest"
-INSTALL_PS = "irm https://rafiqagent.com/install.ps1 | iex"
-INSTALL_SH = "curl -fsSL https://rafiqagent.com/install.sh | sh"
 
 
 def custom_commands(folder: str) -> dict[str, tuple[str, str]]:
@@ -547,6 +674,7 @@ COMMAND_HELP: list[tuple[str, dict[str, str]]] = [
     ("/exit", {"ar": "طلوع", "en": "leave", "ru": "выйти"}),
 ]
 COMMANDS = [c for c, _ in COMMAND_HELP]
+YES = ("y", "yes", "ن", "نعم", "д", "да")
 CHOICES = {"1": "approved", "y": "approved", "yes": "approved", "ن": "approved",
            "2": "always", "a": "always",
            "3": "denied", "n": "denied", "no": "denied", "ل": "denied"}
@@ -727,6 +855,8 @@ class Repl:
         self.show_thinking = False
         self.last_reply = ""
         self.usage: dict[str, Any] = {}
+        # The `!` command running now, so it can be stopped.
+        self.process: subprocess.Popen | None = None
         # Run after the welcome: --continue / --resume, a prompt given on the command line.
         self.startup: list[Callable[[], None]] = []
         # Told when /lang switches (the agent starter, so a reconnect keeps the language).
@@ -761,6 +891,9 @@ class Repl:
 
     def thinking(self, on: bool) -> None:
         """Shown while nothing is coming yet (plain: nothing)."""
+
+    def heard(self, event: dict[str, Any]) -> None:
+        """Every event of a reply as it comes, for a live counter (plain: none)."""
 
     def text_delta(self, text: str) -> None:
         self.say(text, end="")
@@ -814,6 +947,10 @@ class Repl:
                 return "denied"
             if answer in CHOICES:
                 return CHOICES[answer]
+
+    def answered(self, call: dict[str, Any], choice: str) -> None:
+        """What's left on the screen of a permission question."""
+        self.info(self.text["allowed"] if choice != "denied" else self.text["denied"])
 
     def screen(self, title: str, draw: Callable[[], None]) -> None:
         """A view of its own (status, cost, lists). Plain: printed in place."""
@@ -906,6 +1043,9 @@ class Repl:
             self.rows([(c, self.describe(about)) for c, about in COMMAND_HELP])
             self.say()
             self.info(self.text["help_more"])
+            self.info(self.text["tab_help"])
+            if hasattr(self, "app"):
+                self.info(self.text["scroll_help"])
 
         self.screen(self.text["help_title"], draw)
 
@@ -1227,6 +1367,10 @@ class Repl:
 
         self.screen(self.text["cost_title"], draw)
 
+    def notice(self, _text: str) -> None:
+        """Something small that came up by itself. Said only where it doesn't break into a line
+        being typed (tui.py)."""
+
     def cmd_status(self, _rest: str) -> None:
         values = [
             f"{self.model['name']} ({self.model['model_id']})",
@@ -1275,12 +1419,21 @@ class Repl:
 
     def shell(self, command: str) -> None:
         """`!command`: runs here, in the folder; the output goes with the next message."""
+        # No keyboard for it: the prompt stays open meanwhile, and the two would fight over it.
         try:
-            done = subprocess.run(command, shell=True, cwd=self.folder, capture_output=True, timeout=180)
-            output = (done.stdout + done.stderr).decode("utf-8", errors="replace").strip()
-            ok = done.returncode == 0
+            self.process = subprocess.Popen(
+                command, shell=True, cwd=self.folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, start_new_session=sys.platform != "win32",
+            )
+            raw, _ = self.process.communicate(timeout=180)
+            output, ok = raw.decode("utf-8", errors="replace").strip(), self.process.returncode == 0
         except subprocess.TimeoutExpired:
+            kill_tree(self.process)
             output, ok = "timed out after 180s", False
+        except OSError as exc:  # the folder is gone
+            output, ok = str(exc), False
+        finally:
+            self.process = None
         self.show_tool("!", {"command": command})
         lines = output.splitlines()
         self.show_result(ok, "\n".join(lines[:MAX_SHELL_LINES]) + (f"\n… +{len(lines) - MAX_SHELL_LINES}" if len(lines) > MAX_SHELL_LINES else ""))
@@ -1303,7 +1456,7 @@ class Repl:
         choice = self.ask_permission(call)
         if choice == "always":
             self.always.add(tool)
-        self.info(self.text["allowed"] if choice != "denied" else self.text["denied"])
+        self.answered(call, choice)
         return choice
 
     def send(self, message: str) -> None:
@@ -1323,6 +1476,7 @@ class Repl:
         try:
             for event in self.api.send(self.chat_id, message, self.model["id"], ask_every_step=self.mode == "ask"):
                 kind = event.get("type")
+                self.heard(event)
                 if kind == "reasoning":
                     thought += str(event.get("text") or event.get("delta") or "")
                     continue
@@ -1447,6 +1601,17 @@ class Repl:
                 break
         self.info(self.text["bye"])
 
+
+
+def kill_tree(process: subprocess.Popen) -> None:
+    """Ends a command and what it started."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, creationflags=0x08000000, check=False)
+        return
+    import signal
+
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
 
 
 def copy_to_clipboard(text: str) -> None:
@@ -1586,6 +1751,8 @@ def main(argv: list[str]) -> None:
                 shown = rtl.visual(text) if rtl.enabled() else text
                 return Console().status(f"[{ORANGE}]✻[/] {shown}", spinner="dots", spinner_style=ORANGE)
 
+            # Colours and cursor moves work in the older console window too.
+            _enable_colors(sys.stdout)
             api = agent.connect(starting)
             repl: Repl = RichRepl(api, os.getcwd(), sys.stdout, input, lang, model, True, reconnect=agent.connect, version=_version(api))
         else:
@@ -1602,6 +1769,7 @@ def main(argv: list[str]) -> None:
             repl.startup.append(lambda: repl.cmd_resume(""))
         if opening:
             repl.startup.append(lambda: (repl._echo(opening) if hasattr(repl, "_echo") else repl.say(f"› {opening}"), repl._send_or_reconnect(opening)))
+        threading.Thread(target=terminal_pack.look_quietly, args=(lambda _pack: repl.notice(repl.text["up_ready"]),), daemon=True).start()
         repl.run()
     except RuntimeError as exc:
         sys.exit(str(exc))

@@ -153,6 +153,11 @@ class AppSettings(BaseModel):
     rag_embedding: Literal["off", "ollama", "agent"] = "off"
     rag_embedding_agent_id: str | None = None
     rag_embedding_model: str | None = Field(default=None, max_length=120)
+    # The smarter order (core/rerank.py): a model reads the best twenty passages and puts the
+    # ones that answer the question first. "self" = the agent that's searching; "agent" = the
+    # one named below. One more model call per search, so it's off until the user turns it on.
+    rag_rerank: Literal["off", "self", "agent"] = "off"
+    rag_rerank_agent_id: str | None = None
     # The smart route (llm/router.py): simple questions go to this cheaper model.
     smart_route: bool = False
     cheap_model_id: str | None = None

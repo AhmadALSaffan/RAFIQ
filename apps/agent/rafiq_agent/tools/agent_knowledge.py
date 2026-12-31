@@ -24,8 +24,8 @@ class KnowledgeBaseSearchTool(Tool):
     name = "knowledge_base_search"
     category = "read_only"
     description = (
-        "Search the knowledge base attached to this agent (the user's local Markdown and text files). Returns passages, "
-        "each with a citation ID, its file, heading and lines. Pass the question as the user asked it in `query`, and in "
+        "Search the knowledge base attached to this agent (the user's local Markdown, text, PDF and Word files). Returns passages, "
+        "each with a citation ID, its file, heading and lines or page. Pass the question as the user asked it in `query`, and in "
         "`words` every way the key terms might be written in the files: Arabic AND English, synonyms, singular and plural."
     )
     parameters = {
@@ -57,7 +57,7 @@ class KnowledgeBaseSearchTool(Tool):
         if found.reason == "no_access":
             return ToolResult(True, "This agent has no knowledge folders (any more). Tell the user it can't search them; don't answer from memory as if it had.")
         if found.reason == "empty":
-            return ToolResult(True, "The knowledge folders have nothing indexed yet (still indexing, or no Markdown or text files). Tell the user.")
+            return ToolResult(True, "The knowledge folders have nothing indexed yet (still indexing, or no files it can read). Tell the user.")
         if not found.passages:
             return ToolResult(True, f"Nothing matched in {found.sources} knowledge folder(s). Try other words once; if still nothing, tell the user the knowledge base doesn't have enough evidence to answer.")
         if self.on_found is not None:

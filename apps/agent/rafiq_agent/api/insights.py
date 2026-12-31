@@ -47,10 +47,9 @@ from rafiq_agent.storage.models import (
     UsageRecord,
     Workspace,
 )
+from rafiq_agent.version import VERSION
 
 router = APIRouter(tags=["insights"], dependencies=[Depends(require_token)])
-
-VERSION = "0.6.0"
 
 
 @router.get("/usage", response_model=UsageSummary)

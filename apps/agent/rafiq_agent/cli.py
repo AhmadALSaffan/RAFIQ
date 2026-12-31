@@ -16,7 +16,7 @@ else is needed. Standard library only, so the frozen build can run it as
     rafiq [--model NAME] [--lang ar|en|ru] ["message"]   an interactive chat on this folder (repl.py)
     rafiq -c | -r          continue the last chat here | pick one
     rafiq -p "message"     print one reply and leave (pipe text in too; --yes, --output-format json)
-    rafiq update           how to update
+    rafiq update [--yes]   get the newest version and install it (terminal_update.py)
 """
 
 from __future__ import annotations
@@ -32,15 +32,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from rafiq_agent.terminal_pack import data_dir
+
 DISCOVERY = "agent.json"
-
-
-def data_dir() -> Path:
-    base = os.environ.get("RAFIQ_DATA_DIR")
-    if base:
-        return Path(base)
-    appdata = os.environ.get("APPDATA")
-    return Path(appdata) / "Rafiq" if appdata else Path.home() / ".rafiq"
 
 
 class Client:
@@ -234,6 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--model")
     chat.set_defaults(fn=cmd_chat)
     sub.add_parser("memories", help="what Rafiq remembers").set_defaults(fn=cmd_memories)
+    sub.add_parser("update", help="get the newest version of Rafiq and install it")
     sub.add_parser("acp", help="speak the Agent Client Protocol on stdin/stdout, for code editors (see acp.py)")
     return parser
 
@@ -244,11 +239,13 @@ SUBCOMMANDS = frozenset({"status", "models", "tasks", "task", "task-show", "appr
 def main(argv: list[str] | None = None) -> None:
     args_in = argv if argv is not None else sys.argv[1:]
     if args_in[:1] == ["update"]:
-        from rafiq_agent.repl import INSTALL_PS, INSTALL_SH
+        from rafiq_agent.terminal_update import main as update_main
 
-        print("Update the app from inside it, or, for the terminal on its own, run:")
-        print("  " + (INSTALL_PS if sys.platform == "win32" else INSTALL_SH))
-        return
+        sys.exit(update_main(args_in[1:]))
+    if getattr(sys, "frozen", False) and args_in[:1] != ["acp"]:
+        from rafiq_agent.terminal_update import clean
+
+        clean(Path(sys.executable).parent)
     if not args_in or args_in[0] not in SUBCOMMANDS:
         # `rafiq` alone, with its flags, or with an opening message: the interactive chat in
         # the terminal (repl.py); `rafiq -p "…"` prints one reply.

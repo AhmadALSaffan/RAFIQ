@@ -1,63 +1,107 @@
-"""Rafiq's look in the terminal (repl.py), drawn by hand pixel by pixel: the character from
-the app's pages, holding its laptop, and the white mark. Two pixels make one character cell
-(▀ with the top pixel as the colour and the bottom one as the background).
+"""Rafiq's look in the terminal (tui.py), pixel by pixel: the character from the app's Models
+page (Open Peeps, CC0) at its laptop, coloured and with its face drawn by hand, and the name
+in Arabic and Latin. Two pixels make one character cell (▀ with the top pixel as the colour
+and the bottom one as the background): every terminal font has that one.
 
 "." is transparent; the other letters are PALETTE colours."""
 
 PALETTE = {
-    "K": "#605e58",  # lines
-    "H": "#3a3934",  # hair
-    "W": "#f4f2ea",  # face, shirt, the mark
-    "S": "#d6d2c8",  # the laptop's lid
-    "O": "#e98a32",  # the orange on the laptop
+    "A": "#f6dcc6",
+    "B": "#ebcdb4",
+    "C": "#c9ab93",
+    "D": "#af9f8b",
+    "E": "#e98a32",
+    "F": "#cb8a4c",
+    "G": "#e38834",
+    "H": "#d58438",
+    "I": "#c27f40",
+    "J": "#ad7947",
+    "K": "#8d8172",
+    "L": "#937352",
+    "M": "#856c51",
+    "N": "#71685c",
+    "O": "#6e6357",
+    "P": "#68635a",
+    "Q": "#686359",
+    "R": "#67635a",
+    "S": "#755f4d",
+    "T": "#705845",
+    "U": "#705844",
+    "V": "#685f54",
+    "W": "#685a4d",
+    "X": "#515258",
+    "Y": "#4b4e58",
+    "Z": "#4a4e58",
+    "1": "#3a3632",
+    "2": "#141416",
+    "3": "#f0ba96",
+    "4": "#784632",
+    "0": "#f4f2ea",  # the name
 }
 
 PEEP = [
-    "..........HHHHHHHH..........",
-    ".......HHHHHHHHHHHHHH.......",
-    ".....HHHHHHHHHHHHHHHHHH.....",
-    "....HHHHHHHHHHHHHHHHHHH.....",
-    "....HHHHHWWWWWWWWHHHHH......",
-    "....HHHWWWWWWWWWWWWWHH......",
-    "....HHWWWWWWWWWWWWWWWK......",
-    "....HKWKKKKWWWWKKKKWWK......",
-    "...KWWKWWWKKKKKKWWWKWK......",
-    "...KWWKWWWKWWWWKWWWKWK......",
-    "....KWWKKKKWWWWKKKKWK.......",
-    ".....KWWWWWWWWWWWWWWK.......",
-    "......KWWWWKKKKWWWWK........",
-    ".......KKWWWWWWWWKK.........",
-    ".........KWWWWWWK...........",
-    ".......KKKKWWWWKKKK.........",
-    ".....KKWWWWKKKKWWWWKKK......",
-    "....KWWWWWWWKWWKWWWWWWK.....",
-    "...KWWWWWWWWWKKWWWWWWWWK....",
-    "..KWWWWKWWWWWWWWWWWWWKKKKKKK",
-    "..KWWWWKWWWWWWWWWWWWKSSSSSSK",
-    ".KWWWWWWWWWWWWWWWWWKSSSSSSSK",
-    ".KWWWWWWWWWWWWWWWWWKSSSSOSSK",
-    ".KWWWWWWWWWWWWWWWWKSSSSOOOSK",
-    ".KWWWWWWWWKKKKKWWWKSSSSSSSSK",
-    ".KKKKKKKKKWWWWWKKKKKKKKKKKKK",
-    ".KWWWWWWWKWKKKWKWWWWK.......",
-    "..KWWWWWWWKWWWKWWWWK........",
-    "...KWWWWWWWWWWWWWWK.........",
-    "....KKKKKKKKKKKKKKK.........",
+    "..............VWTUUUTW............",
+    "............WTUUUUUUUUUW..........",
+    "..........TUUUUUUUUUUUU...........",
+    "........WUUUUUUUUUUUUUT...........",
+    "........TUUSKMNSSTTSUU............",
+    "........WUUKAAAAAAACV.............",
+    "........WUUKAAAAAAABP.............",
+    "........TUSCAAAAAAABP.............",
+    "........TUKA1111A1111.............",
+    "........WUK11A2111A21.............",
+    "........QKDA1A21A1A21.............",
+    "........NCKA1111A1111.............",
+    "........PKCAAAAAAAA3C.............",
+    "..........NBA3AAAA4AD.............",
+    "...........KBAA444ACN.............",
+    "...........NNACAACKP..............",
+    "..........NIKADDDK................",
+    "..........MGIDBAADN...............",
+    ".......OLHGLEHLCACDN..............",
+    ".....NJGEEEHJEJDADKGIN............",
+    "....LGEEEEEELJJDKKIEEGM...........",
+    "...LEEHIGGEEHJJNLHGEEEIP..........",
+    "..PHEEEJGJEEEEEHLEEEEEEN...PRRRRVR",
+    "..MEEEELGLEEEEEEIEEEEIMVXXXYZZZZZR",
+    "..IEEEELEJEEEEEEEEEEESZZZZZZZZZZYR",
+    ".PGEEEEJEGEEEEEEEEEEHXZZZZZZZZZZX.",
+    ".MEEEGEHEEEEEEEEEEEEJXZZZZZXMXZZX.",
+    ".JEEEILEEEEEEEEEEEEEMZZZZZZFEFZZX.",
+    "PHEEEEMEEEEEEEEEEIHGVZZZZZZFEJZZR.",
+    "OEEEEGMEEEEEEEHJKDKJXZZZZZZXMXZZR.",
+    "MGEEEHLEEEHILDCBCCDKYZZZZZZZZZZYP.",
+    "KDKLJIJIJDCCDAAACDDNZZZZZZZZZZZX..",
 ]
 
-MARK = [
-    "...........WWWW.",
-    "..........W....W",
-    "..........W.WW.W",
-    "........WWW....W",
-    ".......W..WWWWW.",
-    "......W....W....",
-    ".....W......W...",
-    "....W...........",
-    "...W............",
-    "..W.............",
-    ".W..............",
-    "W...............",
+NAME_AR = [
+    "..................00..........",
+    "..................00..........",
+    "....00.00.....................",
+    "..................000.........",
+    "......000........00.00........",
+    ".....00.00...00..00.00.....00.",
+    "00...00.00...00...0000.....00.",
+    "00....0000000000000000.....00.",
+    "00......0000000000000......00.",
+    "00......00................00..",
+    ".00000000....00.00......0000..",
+    "..000000................000...",
+]
+
+NAME = [
+    "000000...........000.00........",
+    "00...00.........00...00........",
+    "00...00.........00.............",
+    "00...00..00000.00000.00..00000.",
+    "000000.......00.00...00.00..00.",
+    "00.00.....00000.00...00.00..00.",
+    "00..00...00..00.00...00.00..00.",
+    "00...00..00..00.00...00.00..00.",
+    "00...00...00000.00...00..00000.",
+    "............................00.",
+    "............................00.",
+    "...............................",
 ]
 
 

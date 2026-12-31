@@ -32,6 +32,9 @@ import terminalRu from "../assets/whats-new/0.5.17-ru.webp";
 import arabicTerminalAr from "../assets/whats-new/0.5.18-ar.webp";
 import arabicTerminalEn from "../assets/whats-new/0.5.18-en.webp";
 import arabicTerminalRu from "../assets/whats-new/0.5.18-ru.webp";
+import testAr from "../assets/whats-new/0.6.1-ar.webp";
+import testEn from "../assets/whats-new/0.6.1-en.webp";
+import testRu from "../assets/whats-new/0.6.1-ru.webp";
 import redesignAr from "../assets/whats-new/0.6.0-ar.webp";
 import redesignEn from "../assets/whats-new/0.6.0-en.webp";
 import redesignRu from "../assets/whats-new/0.6.0-ru.webp";
@@ -60,6 +63,18 @@ export interface ReleaseNews {
 const RELEASE_VIDEO = (version: string, lang: Locale) => `https://github.com/AhmadALSaffan/RAFIQ/releases/download/v${version}/whats-new-${lang}.mp4`;
 
 export const NEWS: ReleaseNews[] = [
+  {
+    version: "0.6.1",
+    images: { ar: testAr, en: testEn, ru: testRu },
+    title: () => t("اختبر معرفة وكيلك"),
+    points: () => [
+      t("زر جديد بيعمل أسئلة من ملفاتك وبيقلّك بكم سؤال لقى المقطع الصح، ووين غلط"),
+      t("الوكيل صار بيقرأ ملفات PDF وWord، والمصدر بيقلّك رقم الصفحة"),
+      t("ترتيب أذكى للنتائج: موديل بيقرأ أحسن المقاطع وبيحط الجواب بالأول، والاختبار بيقلّك إذا بيستاهل"),
+      t("رفيق بالتيرمنال انكتب من جديد: مكان الكتابة ثابت تحت، والعربي بيطلع صح"),
+      t("اكتب rafiq update بالتيرمنال ليتحدّث لحاله"),
+    ],
+  },
   {
     version: "0.6.0",
     images: { ar: redesignAr, en: redesignEn, ru: redesignRu },

@@ -21,6 +21,7 @@ import { AlertIcon, ChevronDownIcon, FolderIcon, LockIcon, RefreshIcon, SpinnerI
 import { Button } from "../../components/ui";
 import { intlLocale, t } from "../../i18n";
 import { easeOutExpo } from "../../lib/motion";
+import { KnowledgeTest } from "./KnowledgeTest";
 
 const BUSY = new Set(["queued", "indexing"]);
 
@@ -133,6 +134,7 @@ export function AgentKnowledge({ agent, agents }: { agent: LlmModel; agents: Llm
                 </p>
               )}
               {base && <WhereTextGoes base={base} agents={agents} onSaved={load} />}
+              {base && !busy && base.sources.some((s) => s.chunks > 0) && <KnowledgeTest agent={agent} base={base} onSettings={load} />}
               {base && (
                 <p className="text-[11px]" style={{ color: "var(--color-ink-muted)" }}>
                   {t("الفهرس محفوظ على جهازك بـ")}{" "}
@@ -170,6 +172,16 @@ function SourceRow({ source, onRefresh, onRemove }: { source: KnowledgeSource; o
               : t("{0} ملف · {1} مقطع", { 0: n(source.files), 1: n(source.chunks) })}
           {!busy && source.status === "ready" && source.embedded > 0 && <span>{t(" · بالمعنى")}</span>}
         </p>
+        {!busy && source.unread > 0 && (
+          <p className="mt-0.5" style={{ color: "var(--color-pending)" }}>
+            {t("{0} ملف ما فيه نص ينقرأ (صفحات مصوّرة، أو عليه كلمة سر).", { 0: n(source.unread) })}
+          </p>
+        )}
+        {source.outdated && (
+          <p className="mt-0.5" style={{ color: "var(--color-accent)" }}>
+            {t("صار بيقرأ PDF وWord: حدّث الفهرس ليضيفهم.")}
+          </p>
+        )}
         {source.status === "ready" && source.error && (
           <p className="mt-0.5 flex items-center gap-1" style={{ color: "var(--color-pending)" }}>
             <AlertIcon className="h-3 w-3 shrink-0" />
@@ -214,7 +226,8 @@ function WhereTextGoes({ base, agents, onSaved }: { base: KnowledgeBase; agents:
         setModel(s.rag_embedding_model ?? "");
       })
       .catch(() => setSettings(null));
-  }, []);
+    // Read again when the test below turns the smarter order on.
+  }, [base.rerank.mode]);
 
   async function save(next: Partial<AppSettings>) {
     if (!settings) return;
@@ -227,6 +240,8 @@ function WhereTextGoes({ base, agents, onSaved }: { base: KnowledgeBase; agents:
   const value = e.mode === "agent" ? `agent:${settings?.rag_embedding_agent_id ?? ""}` : e.mode;
   const provider = (p: string | null) => (p ? providerLabel(p as Provider) : "");
   const sends = e.mode === "agent" && !e.local;
+  const r = base.rerank;
+  const order = r.mode === "agent" ? `agent:${settings?.rag_rerank_agent_id ?? ""}` : r.mode;
   return (
     <div className="flex flex-col gap-1.5 border-t pt-2 text-xs" style={{ borderColor: "var(--color-border)" }}>
       <p className="flex items-start gap-1.5" style={{ color: sends ? "var(--color-pending)" : "var(--color-ink-muted)" }}>
@@ -284,6 +299,34 @@ function WhereTextGoes({ base, agents, onSaved }: { base: KnowledgeBase; agents:
           )}
         </label>
       )}
+      {settings && (
+        <label className="flex flex-wrap items-center gap-2" style={{ color: "var(--color-ink-muted)" }}>
+          <span className="shrink-0">{t("الترتيب الأذكى (لكل الوكلاء):")}</span>
+          <select
+            value={order}
+            onChange={(ev) => {
+              const v = ev.currentTarget.value;
+              void save(v.startsWith("agent:") ? { rag_rerank: "agent", rag_rerank_agent_id: v.slice(6) } : { rag_rerank: v as "off" | "self", rag_rerank_agent_id: null });
+            }}
+            className="input h-8 min-w-32 max-w-60 py-0 text-xs"
+          >
+            <option value="off">{t("مطفي")}</option>
+            <option value="self">{t("نفس الوكيل اللي عم يجاوب")}</option>
+            {agents.map((a) => (
+              <option key={a.id} value={`agent:${a.id}`}>
+                {t("عن طريق {0}", { 0: a.name })}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p style={{ color: r.mode !== "off" && !r.local ? "var(--color-pending)" : "var(--color-ink-muted)" }}>
+        {r.mode === "off"
+          ? t("موديل بيقرأ أحسن 20 مقطع وبيحط اللي فيه الجواب بالأول. بيضيف طلب مع كل بحث.")
+          : r.local
+            ? t("مع كل بحث، {0} بيقرأ أحسن 10 مقاطع على جهازك وبيرتّبهم.", { 0: r.agent_name ?? "" })
+            : t("مع كل بحث، أحسن 20 مقطع بينبعتوا لـ {0} ليرتّبهم.", { 0: provider(r.provider) })}
+      </p>
     </div>
   );
 }

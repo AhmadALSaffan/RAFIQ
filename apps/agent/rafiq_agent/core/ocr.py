@@ -17,6 +17,8 @@ import io
 import logging
 from pathlib import Path
 
+from rafiq_agent.core.kb_reader import PDFIUM
+
 log = logging.getLogger(__name__)
 
 MAX_PAGES = 60
@@ -37,7 +39,11 @@ def page_images(path: Path, start: int, count: int) -> list[str]:
     """data: URLs (PNG) of pages start..start+count-1 (1-based)."""
     import pypdfium2 as pdfium
 
-    pdf = pdfium.PdfDocument(str(path))
+    with PDFIUM:
+        return _page_images(pdfium.PdfDocument(str(path)), start, count)
+
+
+def _page_images(pdf, start: int, count: int) -> list[str]:
     try:
         out = []
         for index in range(start - 1, min(start - 1 + count, len(pdf))):
@@ -54,11 +60,12 @@ def page_images(path: Path, start: int, count: int) -> list[str]:
 def page_count(path: Path) -> int:
     import pypdfium2 as pdfium
 
-    pdf = pdfium.PdfDocument(str(path))
-    try:
-        return len(pdf)
-    finally:
-        pdf.close()
+    with PDFIUM:
+        pdf = pdfium.PdfDocument(str(path))
+        try:
+            return len(pdf)
+        finally:
+            pdf.close()
 
 
 def split_pages(text: str, first: int, count: int) -> list[tuple[int, str]]:

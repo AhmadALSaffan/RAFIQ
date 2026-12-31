@@ -1,6 +1,6 @@
 # Rafiq: architecture and design
 
-This is the full design of Rafiq: what it has to do, the parts it's made of, how they talk to each other, what it stores, and why it was built this way. Everything here describes the code of version 0.6.0, and names the file to open for each part.
+This is the full design of Rafiq: what it has to do, the parts it's made of, how they talk to each other, what it stores, and why it was built this way. Everything here describes the code of version 0.6.1, and names the file to open for each part.
 
 For a short version, see [Architecture](../README.md#architecture) in the README. For «where do I change this?» in Arabic, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -147,8 +147,8 @@ Four layers. Requests come down from the top, and each layer has one job.
 
 | Package | Files | Lines | Responsibility |
 |---|---:|---:|---|
-| `api/` | 22 | 6,959 | 277 routes, one module per domain |
-| `core/` | 52 | 13,174 | Chats, tasks, permissions, schedules, git, search, knowledge |
+| `api/` | 22 | 7,012 | 280 routes, one module per domain |
+| `core/` | 55 | 14,194 | Chats, tasks, permissions, schedules, git, search, knowledge |
 | `llm/` | 12 | 2,966 | Providers, model lists, retries, prices, budgets |
 | `tools/` | 30 | 6,097 | Every tool the model can call |
 | `integrations/` | 19 | 5,638 | 12 trackers behind one interface, team channels |
@@ -339,9 +339,15 @@ Each agent can be given folders to answer from. A folder is indexed once, and an
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="diagrams/rag-answering-dark.png"><img src="diagrams/rag-answering-light.png" width="880" alt="Answering from a knowledge folder"></picture>
 
+A folder can hold Markdown, text, PDF and Word files (`core/kb_reader.py`). The text of an Arabic PDF is put together from the position of each letter, since the stored order is often scrambled; a passage of a PDF keeps its page.
+
 A passage's score is the sum, over the two lists, of `1 / (60 + rank)`. A passage high on either list comes out high, and the two kinds of score never have to be compared.
 
-Citations carry the file and line range, so a click opens the passage. The reply is checked before it's accepted: if it used the knowledge base without citing it, the model is asked to redo it.
+**Reranking (optional, `core/rerank.py`).** A model reads the question with the best twenty passages and returns their order, best first. It can only reorder; when it fails or takes too long, the fused order stands.
+
+**Measuring (`core/search_quality.py`).** The search is tested on questions the model writes from random passages of the agent's own files, so each question's right passage is known. The key words are written in a separate call that sees only the question, or the score would be inflated. The result is recall@6, hit@1 and MRR for each way of searching (words, words and meaning, reranked), on the same kept questions every time, so a change can be judged by numbers.
+
+Citations carry the file and line range (or page), so a click opens the passage. The reply is checked before it's accepted: if it used the knowledge base without citing it, the model is asked to redo it.
 
 More in the README: [RAG / Agent Knowledge Bases](../README.md#rag--agent-knowledge-bases).
 
@@ -464,7 +470,8 @@ No test needs a paid model. A fake provider returns scripted replies, and the tr
 | The Mac version is for Apple Silicon only | A build for Intel |
 | The strict sandbox limits writing, not reading or the network | Limits on both, per task |
 | The interface sets no content security policy | A strict policy for the WebView |
-| Agent knowledge bases read Markdown and plain text | PDF and Office files |
+| Scanned PDF pages aren't read by agent knowledge bases | Reading them with OCR while indexing |
+| The search test measures retrieval, not the answers | Judging answers against the cited passages |
 | Vectors are compared one by one | A vector index, for very large folders |
 | Trackers are asked every few minutes | Webhooks, through a small server |
 | One user on one computer | Shared workspaces for a team |

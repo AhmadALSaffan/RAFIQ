@@ -17,11 +17,11 @@ from sqlalchemy import select
 from starlette.background import BackgroundTask
 
 from rafiq_agent.api.deps import require_token
-from rafiq_agent.api.insights import VERSION
 from rafiq_agent.core import backup
 from rafiq_agent.i18n import tr
 from rafiq_agent.schemas.backup import BackupManifest, BackupPath, BackupSaved, RestoreOut
 from rafiq_agent.storage.secrets import get_api_key
+from rafiq_agent.version import VERSION
 
 router = APIRouter(prefix="/backup", tags=["backup"], dependencies=[Depends(require_token)])
 

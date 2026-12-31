@@ -145,7 +145,9 @@ cli_analysis = Analysis(
     pathex=[],
     binaries=[],
     datas=[],
-    hiddenimports=["rafiq_agent.acp", "rafiq_agent.repl", "rafiq_agent.tui", "rafiq_agent.rtl", "rafiq_agent.terminal_logo", *collect_submodules("rich"), *collect_submodules("prompt_toolkit"), *collect_submodules("bidi"), *collect_submodules("arabic_reshaper")],
+    # (terminal_pack.py picks which cli.py to run, so nothing imports it by name. The standard
+    # modules at the end aren't used yet: a terminal update may use them without a new build.)
+    hiddenimports=["rafiq_agent.cli", "rafiq_agent.acp", "rafiq_agent.repl", "rafiq_agent.tui", "rafiq_agent.rtl", "rafiq_agent.terminal_logo", "rafiq_agent.terminal_view", "rafiq_agent.terminal_update", *collect_submodules("rich"), *collect_submodules("prompt_toolkit"), *collect_submodules("bidi"), "colorsys", "csv", "difflib", "html.parser", "math", "random", "sqlite3", "statistics", "uuid", "webbrowser", "xml.etree.ElementTree", "zoneinfo"],
     excludes=["tkinter", "pytest"],
     noarchive=False,
 )

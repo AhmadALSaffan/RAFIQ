@@ -1,7 +1,9 @@
 """Arabic in terminals without right-to-left (rtl.py), and the terminal's drawings."""
 
 import io
+import sys
 
+import pytest
 from rich.console import Console
 
 from rafiq_agent import rtl, terminal_logo
@@ -36,7 +38,7 @@ def test_paragraphs_wrap_before_reordering_and_sit_to_the_right():
 
 
 def test_drawings_are_whole_rectangles():
-    for rows in (terminal_logo.PEEP, terminal_logo.MARK):
+    for rows in (terminal_logo.PEEP, terminal_logo.NAME, terminal_logo.NAME_AR):
         assert len({len(r) for r in rows}) == 1
         assert set("".join(rows)) <= set(terminal_logo.PALETTE) | {"."}
     peep = terminal_logo.half_blocks(terminal_logo.PEEP)
@@ -58,3 +60,31 @@ def test_a_jetbrains_terminal_does_right_to_left_itself(monkeypatch):
     assert rtl.enabled() is False
     monkeypatch.setenv("RAFIQ_BIDI", "1")
     assert rtl.enabled() is True
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' console windows")
+@pytest.mark.parametrize(("windows", "kind"), [
+    (("ConsoleWindowClass", "ConsoleWindowClass"), "joins"),  # the classic console
+    (("PseudoConsoleWindow", "CASCADIA_HOSTING_WINDOW_CLASS"), "joins"),  # Windows Terminal
+    (("PseudoConsoleWindow", "PseudoConsoleWindow"), "cells"),  # VS Code and others
+])
+def test_each_windows_terminal_gets_the_letters_it_draws_well(monkeypatch, windows, kind):
+    for name in ("TERMINAL_EMULATOR", "TERM_PROGRAM", "RAFIQ_SHAPE", "RAFIQ_BIDI"):
+        monkeypatch.delenv(name, raising=False)
+    # Inherited from the terminal another one was opened from: not to be believed.
+    monkeypatch.setenv("WT_SESSION", "x")
+    monkeypatch.setattr(rtl, "_console_window", lambda: windows)
+    assert rtl.terminal() == kind and rtl.enabled()
+    shown = rtl.visual("بيت")
+    assert shown == ("تيب" if kind == "joins" else "\ufe96\ufef4\ufe91")
+    monkeypatch.setenv("TERMINAL_EMULATOR", "JetBrains-JediTerm")
+    assert rtl.terminal() == "self" and not rtl.enabled()
+
+
+@pytest.mark.parametrize("shape", ["0", "1"])
+@pytest.mark.parametrize("text", ["شغّلت git push على main (الآن)؟", "open ملف الإعدادات now", "لا إله"])
+def test_a_copied_line_is_as_it_was_written(monkeypatch, shape, text):
+    monkeypatch.setenv("RAFIQ_SHAPE", shape)
+    plain = rtl.HARAKAT.sub("", text)
+    assert rtl.logical("   " + rtl.visual(text)).strip() == plain
+    assert rtl.visual_map(text)[0] == rtl.visual(text)  # the typed line looks the same

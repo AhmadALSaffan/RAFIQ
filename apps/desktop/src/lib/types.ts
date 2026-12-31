@@ -337,7 +337,7 @@ export type ChatPart =
   /** Something the agent did to this reply worth knowing (tools left out to fit the window). */
   | { kind: "notice"; text: string; /** "continue": it stopped short; offer to go on. */ action?: "continue" }
   /** Passages the agent's knowledge base returned in this reply: the only IDs it may cite. */
-  | { kind: "citations"; agent_id: string; items: CitationItem[]; sent_to: string | null; embedded_with: string | null };
+  | { kind: "citations"; agent_id: string; items: CitationItem[]; sent_to: string | null; embedded_with: string | null; /** The provider whose model put the passages in order, when it isn't local. */ ranked_by?: string | null };
 
 /** One passage of an agent's knowledge base (agent core/agent_knowledge.py). */
 export interface CitationItem {
@@ -348,6 +348,8 @@ export interface CitationItem {
   heading: string | null;
   line_start: number;
   line_end: number;
+  /** In a PDF; then the lines are the page's. */
+  page?: number | null;
 }
 
 /** A cited passage as the agent can still read it, with lines around it. */
@@ -370,6 +372,10 @@ export interface KnowledgeSource {
   chunks: number;
   embedded: number;
   embed_key: string | null;
+  /** PDF and Word files with no text to read (scanned pages, a password). */
+  unread: number;
+  /** Indexed before Rafiq could read PDF and Word files: worth refreshing. */
+  outdated: boolean;
 }
 
 /** An agent's Knowledge section: its folders, and where their text may go. */
@@ -379,8 +385,66 @@ export interface KnowledgeBase {
   formats: string[];
   index_path: string;
   embedding: { mode: "off" | "ollama" | "agent"; provider: string | null; model: string | null; local: boolean; agent_name: string | null };
+  /** The smarter order: which agent reads the best passages and orders them. */
+  rerank: { mode: "off" | "self" | "agent"; agent_id: string | null; agent_name: string | null; provider: string | null; local: boolean };
   chat_provider: string;
   chat_local: boolean;
+}
+
+export interface KnowledgePlace {
+  id: string;
+  rel_path: string;
+  heading: string | null;
+  page: number | null;
+  text: string;
+}
+
+/** One way of searching, over every question of a test. */
+export interface KnowledgeVariant {
+  key: "words" | "meaning" | "rerank";
+  /** Questions whose passage was among the first k. */
+  found: number;
+  /** …and at the top. */
+  first: number;
+  /** The average of 1/place: 1 = always first. */
+  mrr: number;
+  ms: number;
+}
+
+export interface KnowledgeTestResult {
+  k: number;
+  questions: number;
+  /** The same for two tests on the same questions. */
+  set: string;
+  in_use: KnowledgeVariant["key"];
+  variants: KnowledgeVariant[];
+  misses: { question: string; right: KnowledgePlace; got: KnowledgePlace | null; found_by: KnowledgeVariant["key"][] }[];
+  rerank_failed: number;
+  cost_usd: number;
+  tokens: number;
+  seconds: number;
+  reader: string | null;
+}
+
+export interface KnowledgeTestRun {
+  id: string;
+  created: number;
+  status: "done" | "error" | "stopped";
+  error: string | null;
+  result: KnowledgeTestResult | null;
+}
+
+export interface KnowledgeTestOverview {
+  /** Questions kept from the last test whose passage is still there. */
+  ready: number;
+  counts: number[];
+  running: { step: "questions" | "search"; done: number; total: number } | null;
+  last: KnowledgeTestRun | null;
+  before: KnowledgeTestRun | null;
+  error: string | null;
+  passages: number;
+  /** Dollars by number of questions; null = the price isn't known. */
+  estimate: { writing: Record<string, number | null>; reading: Record<string, number | null>; writer_kind: string; reader_kind: string };
 }
 
 export interface CouncilSeat {
@@ -719,6 +783,9 @@ export interface AppSettings {
   rag_embedding?: "off" | "ollama" | "agent";
   rag_embedding_agent_id?: string | null;
   rag_embedding_model?: string | null;
+  /** A model puts the best passages in order before the agent answers from them. */
+  rag_rerank?: "off" | "self" | "agent";
+  rag_rerank_agent_id?: string | null;
   /** A reviewer model clears steps that plainly serve the request; the rest still ask. */
   smart_approvals?: boolean;
   /** The reviewer (null = the helper model, else the cheap one, else the chat's own). */

@@ -36,6 +36,8 @@ rafiq approve <task-id>               # approve a planned task
 rafiq task-show <task-id>             # a task's transcript
 rafiq chat "what's in this folder?" --model Sonnet
 rafiq memories                        # what Rafiq remembers
+rafiq                                 # a chat on this folder, right in the terminal
+rafiq update [--yes]                  # get the newest version (or a newer terminal alone) and install it
 ```
 
 During development (no install) the same thing is `python -m rafiq_agent.cli …` from
@@ -65,6 +67,8 @@ Full list at `/docs`; the ones scripts usually want:
 | `GET /schedules` · `POST /schedules/{id}/run` | Scheduled tasks |
 | `GET /mcp` · `GET /mcp/requirements` · `POST /mcp/{id}/test` · `POST /mcp/{id}/connect` · `POST /mcp/{id}/logout` | MCP servers. `connect` on an OAuth server returns `authorize_url` to open; the browser lands on `GET /mcp/oauth/callback` (no token needed) |
 | `GET /skills` · `POST /skills` · `POST /skills/install {url}` · `DELETE /skills/{name}` | Skills |
+| `GET /settings/knowledge-bases/agents/{id}` · `POST …/sources {path}` · `POST …/sources/{source}/refresh` · `DELETE …/sources/{source}` | An agent's knowledge base: its folders, and how it searches |
+| `GET …/{id}/test` · `POST …/{id}/test {count, fresh, rerank}` · `DELETE …/{id}/test` | Testing its search (`count` is 10, 20 or 40): the cost estimate, the progress while it runs, the last result and the one before it on the same questions; `DELETE` stops it |
 | `GET/PUT /settings` | App settings, including the permission policy |
 | `POST /backup/save {path}` · `POST /backup/inspect {path}` · `POST /backup/restore-file {path}` · `GET /backup` · `POST /backup/restore` (upload) | One zip with the database, skills and attachments — never a secret. Restoring refuses while anything is running and keeps a copy of what it replaced |
 

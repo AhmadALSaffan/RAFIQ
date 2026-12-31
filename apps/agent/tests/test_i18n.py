@@ -31,12 +31,12 @@ NOT_TRANSLATED: dict[str, set[str] | str] = {
     "locales.py": "*",
     # `rafiq` in the terminal runs alone (rafiq.exe), without the agent's locales: it carries
     # its own small table of Arabic, English and Russian (TEXTS).
-    "repl.py": {"TEXTS", "CHOICES", "COMMAND_HELP", "LANG_NAMES"},
+    "repl.py": {"TEXTS", "CHOICES", "YES", "COMMAND_HELP", "LANG_NAMES"},
     # Letter ranges, not text: which script a message is written in.
     "core/language.py": {"ARABIC"},
     "tui.py": {"show_banner"},
     # The Arabic letter ranges, not text.
-    "rtl.py": {"ARABIC", "STRONG", "HARAKAT", "LAM_ALEF", "NO_LEFT_JOIN", "ligate"},
+    "rtl.py": {"ARABIC", "STRONG", "HARAKAT", "LAM_ALEF", "_joined_forms", "ligate"},
     "core/agent_runtime.py": {"SYSTEM_PROMPT", "working_dir_system_note", "parallel_note", "WORKTREE_NOTE"},
     # Tool descriptions and results are written for the model (tools/tasks.py, likewise).
     "core/project_notes.py": "*",
@@ -116,6 +116,8 @@ NOT_TRANSLATED: dict[str, set[str] | str] = {
     # Character classes that tell Arabic runs and numbers apart in a Word document.
     "tools/office.py": {"ARABIC_RANGE", "_table"},
     "tools/slides.py": {"_table"},
+    # Letter forms and punctuation for putting a PDF's lines together; it shows no text.
+    "core/kb_reader.py": "*",
     # Arabic punctuation trimmed off a note mention; the note text it adds is for the model.
     "core/notes.py": {"with_mentions"},
 }

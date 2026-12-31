@@ -1,7 +1,7 @@
 /** App-wide settings (permission policy, tasks, tools, background). */
 
 import { request } from "./client";
-import type { AppSettings, CitationDetail, KnowledgeBase, WebSearchKeys } from "../types";
+import type { AppSettings, CitationDetail, KnowledgeBase, KnowledgeTestOverview, WebSearchKeys } from "../types";
 
 export async function getSettings(): Promise<AppSettings> {
   return request<AppSettings>("/settings");
@@ -108,6 +108,19 @@ export async function detachKnowledgeFolder(agentId: string, sourceId: string): 
 
 export async function refreshKnowledgeFolder(agentId: string, sourceId: string): Promise<KnowledgeBase> {
   return request<KnowledgeBase>(`${kb(agentId)}/sources/${encodeURIComponent(sourceId)}/refresh`, { method: "POST" });
+}
+
+/** Testing the agent's search on questions made from its own files (core/search_quality.py). */
+export async function getKnowledgeTest(agentId: string): Promise<KnowledgeTestOverview> {
+  return request<KnowledgeTestOverview>(`${kb(agentId)}/test`);
+}
+
+export async function startKnowledgeTest(agentId: string, body: { count: number; fresh: boolean; rerank: boolean }): Promise<KnowledgeTestOverview> {
+  return request<KnowledgeTestOverview>(`${kb(agentId)}/test`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function stopKnowledgeTest(agentId: string): Promise<KnowledgeTestOverview> {
+  return request<KnowledgeTestOverview>(`${kb(agentId)}/test`, { method: "DELETE" });
 }
 
 /** The cited passage, if this agent may still read it (404 otherwise). */

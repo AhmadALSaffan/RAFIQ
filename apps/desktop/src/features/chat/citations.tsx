@@ -83,7 +83,7 @@ export function CitationChip({ id }: { id: string }) {
       onClick={() => scope.open(id)}
       className="mx-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-md px-1 align-text-top text-[11px] font-semibold transition-transform hover:scale-110"
       style={{ background: "var(--color-accent-soft, var(--color-surface-2))", color: "var(--color-accent)" }}
-      title={`${item.rel_path}${item.heading ? ` › ${item.heading}` : ""} · ${linesLabel(item)}`}
+      title={`${item.rel_path}${item.heading ? ` › ${item.heading}` : ""}${after(linesLabel(item))}`}
       aria-label={t("المصدر {0}: {1}", { 0: n, 1: item.rel_path })}
     >
       <span className="num">{n}</span>
@@ -91,9 +91,14 @@ export function CitationChip({ id }: { id: string }) {
   );
 }
 
+/** A page in a PDF, lines in a text file; a Word file has neither to point at. */
 function linesLabel(item: CitationItem): string {
+  if (item.page != null) return t("صفحة {0}", { 0: item.page });
+  if (/\.docx$/i.test(item.rel_path)) return "";
   return item.line_start === item.line_end ? t("سطر {0}", { 0: item.line_start }) : t("الأسطر {0}–{1}", { 0: item.line_start, 1: item.line_end });
 }
+
+const after = (text: string) => (text ? ` · ${text}` : "");
 
 /** Under the reply: the passages it cited, and where their text went. */
 export function KnowledgeSources({ part, text }: { part: CitationsPart; text: string }) {
@@ -139,6 +144,7 @@ export function KnowledgeSources({ part, text }: { part: CitationsPart; text: st
             ? t("المقاطع اللي لقاها من ملفاتك انبعتت لـ {0} ليكتب هالرد.", { 0: providerLabel(part.sent_to as Provider) })
             : t("المقاطع اللي لقاها من ملفاتك ضلت على جهازك.")}
           {part.embedded_with && ` ${t("وسؤالك انبعت لـ {0} ليدوّر بالمعنى.", { 0: part.embedded_with })}`}
+          {part.ranked_by && part.ranked_by !== part.sent_to && ` ${t("وأحسن المقاطع انبعتت لـ {0} ليرتّبها.", { 0: providerLabel(part.ranked_by as Provider) })}`}
         </span>
       </p>
     </div>
@@ -171,7 +177,7 @@ function CitationViewer({ agentId, item, number, onClose }: { agentId: string; i
   }
 
   return (
-    <Dialog title={t("المصدر {0}: {1}", { 0: number, 1: item.rel_path })} subtitle={`${item.source_name}${item.heading ? ` › ${item.heading}` : ""} · ${linesLabel(item)}`} onClose={onClose}>
+    <Dialog title={t("المصدر {0}: {1}", { 0: number, 1: item.rel_path })} subtitle={`${item.source_name}${item.heading ? ` › ${item.heading}` : ""}${after(linesLabel(item))}`} onClose={onClose}>
       {failed ? (
         <p className="text-sm" style={{ color: "var(--color-danger)" }}>
           {t("هالوكيل ما عاد يقدر يفتح هالمصدر: المجلد انشال منه، أو الملف تغيّر من وقتها.")}
