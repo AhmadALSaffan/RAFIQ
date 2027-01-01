@@ -1,8 +1,8 @@
-# Keeps Rafiq's Supabase projects awake.
+# Keeps Rafiq's Supabase project awake.
 #
 # A free Supabase project is paused after about a week without activity, and a paused
-# project can't receive GitHub Marketplace events or carry requests from the phone. Reading
-# one row a day is enough to keep each awake. The row is public and holds nothing private
+# project can't carry requests from the phone. Reading one row a day is enough to keep it
+# awake. The row is public and holds nothing private
 # (cloud/supabase/migrations).
 #
 # Note: GitHub turns scheduled workflows off in a public repository after 60 days without
@@ -22,16 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Read the keep-alive row
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          curl --fail --silent --show-error --retry 3 --retry-delay 20 \
-            "$SUPABASE_URL/rest/v1/keepalive?select=id" \
-            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-            -o /dev/null
-          echo "Supabase answered: awake."
       - name: Read the keep-alive row of the phone relay
         env:
           # Public values, meant to ship inside the apps; row level security guards the data.
